@@ -6,8 +6,7 @@ import QuickLookThumbnailing
 @MainActor
 final class AppState: ObservableObject {
     enum Status: Equatable {
-        case idle, opening, importing, stopping, finished
-        case failed(String)
+        case idle, opening, importing, stopping
     }
 
     /// Trying it on a folder keeps its settings apart from the real ones.
@@ -18,14 +17,21 @@ final class AppState: ObservableObject {
     @Published var selectedID: String?
     /// The phone being imported from. Stays on show until it's finished.
     @Published private var active: PhoneInfo?
-    /// The phone that `result` is about.
-    @Published private(set) var resultPhone: PhoneInfo?
+    /// How the last import from each phone or camera went, since the app opened.
+    struct Outcome {
+        var result: ImportResult?
+        var failure: String?
+        var notDeleting: String?        // why it wasn't going to delete anything, if it wasn't
+        var thumbnails: [Thumbnail] = []
+    }
+    @Published private var outcomes: [String: Outcome] = [:]
+    private var lastID = ""             // the one imported from most recently
+    /// For the phone on show. Once everything's unplugged, the last one used.
+    var outcome: Outcome { outcomes[phone?.id ?? lastID] ?? Outcome() }
     @Published private(set) var status: Status = .idle
     @Published private(set) var progress = ImportProgress()
-    @Published private(set) var result: ImportResult?
     @Published private(set) var bytesPerSecond: Double = 0
     @Published private(set) var folder: URL
-    @Published private(set) var thumbnails: [Thumbnail] = []
 
     /// Whether to delete, for each phone that's been ticked or unticked.
     @Published private var deleteChoices = AppState.store.dictionary(forKey: "deleteByPhone") as? [String: Bool] ?? [:] {
@@ -85,8 +91,6 @@ final class AppState: ObservableObject {
     }
 
     private var importer: Importer?
-    /// Why the last import wasn't going to delete anything, if it wasn't.
-    @Published private(set) var notDeleting: String?
     private var startedCopying: Date?
     private var whenStopped: (() -> Void)?
     private var keepAwake: NSObjectProtocol?
@@ -348,16 +352,17 @@ final class AppState: ObservableObject {
     func start(_ phone: PhoneInfo, again: Bool = false, automatic: Bool = false) {
         guard !isBusy else { return }
         guard let folder = folder(for: phone) else {
-            status = .failed("The \(phone.kind) isn't answering. Unlock it and try again.")
+            lastID = phone.id
+            outcomes[phone.id] = Outcome(failure: "The \(phone.kind) isn't answering. Unlock it and try again.")
             return
         }
         active = phone
         if phone.isCamera && !automatic && !phone.byCable { knownCameras.insert(phone.id) }
         isAutomatic = automatic
         status = .opening
-        result = nil
-        resultPhone = phone
-        thumbnails = []
+        lastID = phone.id
+        outcomes[phone.id] = Outcome()
+        tried = []
         progress = ImportProgress()
         startedCopying = nil
         bytesPerSecond = 0
@@ -366,7 +371,7 @@ final class AppState: ObservableObject {
         let cards = phone.cards.filter { isOn($0, in: phone) }
         let deleting = willDelete && !automatic
         nonisolated(unsafe) let deleter: PhotoDeleter? = deleting && demo == nil && !phone.isCamera ? ImageCaptureDeleter(phone) : nil
-        notDeleting = willDelete || automatic ? nil : onWiFi
+        outcomes[phone.id]?.notDeleting = willDelete || automatic ? nil : onWiFi
             ? phone.isCamera ? nil : "Nothing was deleted, because the \(kind) is on Wi-Fi. To delete, plug it in and import again."
             : "Nothing was deleted, because Delete wasn't ticked. To delete, tick it and import again."
         let skipping = catalogsToSkip
@@ -426,14 +431,14 @@ final class AppState: ObservableObject {
         keepAwake = nil
         switch outcome {
         case .success(let r):
-            result = r
-            status = .finished
+            outcomes[id, default: Outcome()].result = r
             if isAutomatic { w.copied += r.copied }
             // After Stop, wait for another new photo before starting again.
             if isAutomatic && (r.complete || r.cancelled) { w.seenLibrary = copyingLibrary }
         case .failure(let e):
-            if isAutomatic { status = .idle; w.failed = true } else { status = .failed(e.localizedDescription) }
+            if isAutomatic { w.failed = true } else { outcomes[id, default: Outcome()].failure = e.localizedDescription }
         }
+        status = .idle
         w.next = Date().addingTimeInterval(Self.checkEvery)
         watches[id] = w
         active = nil
@@ -444,11 +449,12 @@ final class AppState: ObservableObject {
     // MARK: Thumbnails
 
     private var making = Set<URL>()
+    private var tried = Set<URL>()          // some files, like voice memos, have no picture
 
-    /// Keeps the strip showing the last few photos copied. Made in memory;
+    /// Keeps the strip showing the photos just copied, newest first. Made in memory;
     /// nothing is written to the import folder.
     private func showThumbnails(_ urls: [URL]) {
-        for url in urls where !making.contains(url) && !thumbnails.contains(where: { $0.url == url }) && making.count < 4 {
+        for url in urls where making.count < 4 && tried.insert(url).inserted {
             making.insert(url)
             let request = QLThumbnailGenerator.Request(fileAt: url, size: CGSize(width: 56, height: 56), scale: 2, representationTypes: .thumbnail)
             QLThumbnailGenerator.shared.generateBestRepresentation(for: request) { [weak self] rep, _ in
@@ -456,11 +462,14 @@ final class AppState: ObservableObject {
                 DispatchQueue.main.async {
                     guard let self else { return }
                     self.making.remove(url)
-                    guard let image else { return }
                     let recent = self.progress.recentPhotos
-                    self.thumbnails = Array(([Thumbnail(url: url, image: image)] + self.thumbnails)
-                        .sorted { (recent.firstIndex(of: $0.url) ?? .max) < (recent.firstIndex(of: $1.url) ?? .max) }
-                        .prefix(6))
+                    if let image, recent.contains(url) {
+                        let place = Dictionary(recent.enumerated().map { ($1, $0) }) { a, _ in a }
+                        let others = self.outcomes[self.lastID]?.thumbnails ?? []
+                        self.outcomes[self.lastID]?.thumbnails = Array(([Thumbnail(url: url, image: image)] + others)
+                            .sorted { place[$0.url, default: .max] < place[$1.url, default: .max] }
+                            .prefix(200))
+                    }
                     self.showThumbnails(recent)     // any that had to wait their turn
                 }
             }

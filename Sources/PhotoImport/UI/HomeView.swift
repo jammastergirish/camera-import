@@ -34,10 +34,10 @@ struct HomeView: View {
             phoneCard
             optionsCard
             banner
-            if !state.thumbnails.isEmpty { thumbnailStrip }
-            if case .failed(let message) = state.status { NoticeBanner(message) }
+            if !state.outcome.thumbnails.isEmpty { thumbnailStrip }
+            if let message = state.outcome.failure { NoticeBanner(message) }
 
-            if let r = state.result {
+            if let r = state.outcome.result {
                 resultCard(r)
                 if r.onlyInCloud > 0 { cloudNotice(r.onlyInCloud) }
                 if !r.problems.isEmpty { problemsTable(r.problems) }
@@ -213,9 +213,11 @@ struct HomeView: View {
 
     // MARK: Thumbnails
 
+    /// Scrolls sideways, right up to the edges of the window.
     private var thumbnailStrip: some View {
-        HStack(spacing: 8) {
-            ForEach(state.thumbnails) { t in
+        ScrollView(.horizontal) {
+          HStack(spacing: 8) {
+            ForEach(state.outcome.thumbnails) { t in
                 Button { NSWorkspace.shared.activateFileViewerSelecting([t.url]) } label: {
                     Image(nsImage: t.image)
                         .resizable()
@@ -229,7 +231,14 @@ struct HomeView: View {
                 .help(t.url.lastPathComponent)
                 .accessibilityLabel(t.url.lastPathComponent)
             }
+          }
+          .padding(.horizontal, 20)
+          .padding(.bottom, state.outcome.thumbnails.count > 5 ? 12 : 0)     // room for the scroll bar
         }
+        .defaultScrollAnchor(.leading)
+        .id(state.phone?.id)
+        .frame(height: state.outcome.thumbnails.count > 5 ? 68 : 56)
+        .padding(.horizontal, -20)
     }
 
     // MARK: Banner
@@ -325,16 +334,13 @@ struct HomeView: View {
             }
             .foregroundStyle(r.complete ? Theme.successText : Theme.emberText)
             Divider().overlay(Theme.divider)
-            if state.phones.count > 1, let p = state.resultPhone {
-                Text(p.name).font(.system(size: 12)).foregroundStyle(Theme.textSecondary).lineLimit(1)
-            }
             line("Copied now", r.copied, r.copiedBytes)
             if r.inFolder > 0 { line("Already in folder", r.inFolder, nil) }
             if r.inLightroom > 0 { line("Already in Lightroom", r.inLightroom, nil) }
             if r.moved > 0 { line("Imported earlier, since moved", r.moved, nil) }
-            line("Total on \(state.resultPhone?.kind ?? state.kind)", r.onPhone, r.onPhoneBytes)
-            if r.deleted > 0 { line("Photos deleted from \(state.resultPhone?.kind ?? state.kind)", r.deleted, nil) }
-            if let why = state.notDeleting, r.items > 0 {
+            line("Total on \(state.kind)", r.onPhone, r.onPhoneBytes)
+            if r.deleted > 0 { line("Photos deleted from \(state.kind)", r.deleted, nil) }
+            if let why = state.outcome.notDeleting, r.items > 0 {
                 Text(why)
                     .font(.system(size: 11.5)).foregroundStyle(Theme.overlayDim).fixedSize(horizontal: false, vertical: true)
             }
@@ -343,7 +349,7 @@ struct HomeView: View {
             }
             if r.copied == 0 && r.moved > 0 {
                 Button("Copy them again") {
-                    if let p = state.phones.first(where: { $0.id == state.resultPhone?.id }) { state.start(p, again: true) }
+                    if let p = state.phone { state.start(p, again: true) }
                 }
                     .buttonStyle(EmberLinkButtonStyle())
                     .help("Copies photos you imported before that are no longer in the import folder")

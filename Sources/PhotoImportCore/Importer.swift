@@ -10,7 +10,7 @@ public struct ImportProgress: Sendable {
     public var bytesTotal: Int64 = 0
     public var bytesDone: Int64 = 0
     public var currentName = ""
-    public var recentPhotos: [URL] = []   // the last few copied, newest first
+    public var recentPhotos: [URL] = []   // the last 200 copied, newest first
 
     public init() {}
 }
@@ -438,7 +438,7 @@ public final class Importer: @unchecked Sendable {
                 }
                 try record.add(s.file, device: phone.id, .init(sha256: s.sha256, path: url.path))
                 inFolder[Self.slot(url.lastPathComponent), default: []].append(url.lastPathComponent)
-                progress.recentPhotos = [url] + progress.recentPhotos.prefix(5)
+                progress.recentPhotos = [url] + progress.recentPhotos.prefix(199)
                 result.copied += 1
                 result.copiedBytes += s.file.size
                 break
