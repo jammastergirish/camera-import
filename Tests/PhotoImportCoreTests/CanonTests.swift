@@ -149,6 +149,7 @@ final class PretendCanon: @unchecked Sendable {
     @Test func onlyTrustsTheAddressThatAnswered() {
         let x = { (h: String) -> String in "<modelName>Canon EOS R3</modelName><a>http://\(h):8080/ccapi</a>" }
         #expect(CanonWiFi.camera(from: x("10.0.0.5"), uuid: "demo", host: "10.0.0.5")?.model == "Canon EOS R3")
+        #expect(CanonWiFi.uuid(from: "<UDN>uuid:12-AB</UDN>") == "12-AB"); #expect(CanonWiFi.uuid(from: "<UDN></UDN>") == nil)
         #expect(CanonWiFi.camera(from: x("example.com"), uuid: "demo", host: "10.0.0.5") == nil)
     }
 }

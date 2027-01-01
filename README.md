@@ -7,7 +7,7 @@ from the phone or card. It doesn't use Photos or iCloud.
 Phones work by cable or Wi-Fi, but deleting needs a cable. Cameras work through a card
 reader, and Canon cameras over Wi-Fi too, but deleting needs the card in a reader.
 
-**[Download for macOS](https://github.com/jammastergirish/ios-photo-import/releases/latest)**
+**[Download for macOS](https://github.com/jammastergirish/photo-import/releases/latest)**
 (macOS 26 or later, Apple Silicon)
 
 ![The window after importing five photos](www/img/window-light.png)
@@ -21,8 +21,8 @@ reader, and Canon cameras over Wi-Fi too, but deleting needs the card in a reade
 The phone's own Photos database says what's in the library. Recently Deleted
 and files that other apps keep out of the library are left alone.
 
-Each phone gets one folder, named after it, such as `~/Pictures/Imported from
-iOS/Sam's iPhone`. You can pick another place for them. Everything from the phone
+Each phone gets one folder, named after it, such as
+`~/Pictures/Imported/Sam's iPhone`. You can pick another place for them. Everything from the phone
 goes straight in there, with no more subfolders: originals, both halves of Live Photos, edited versions as
 `IMG_0001-edited.HEIC`, and the small `.AAE` files Apple keeps beside edited
 photos. Files keep the phone's created and modified dates.

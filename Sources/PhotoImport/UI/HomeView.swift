@@ -300,7 +300,7 @@ struct HomeView: View {
             if state.isChecking { return "Checking…" }
             if state.checkFailed { return "The \(state.kind) isn't answering. Trying every minute." }
             guard let last = state.lastChecked else { return "Checking…" }
-            return "Last checked at \(last.formatted(date: .omitted, time: .shortened)) · \(state.copiedByItself.formatted()) copied"
+            return "Last checked at \(last.formatted(date: .omitted, time: .shortened)) · \(state.copiedByItself == 0 ? "nothing new" : "\(state.copiedByItself.formatted()) copied")"
         }
         if state.status == .stopping { return "Stopping…" }
         switch p.phase {

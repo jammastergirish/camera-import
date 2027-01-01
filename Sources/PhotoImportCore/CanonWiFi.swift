@@ -249,8 +249,8 @@ public final class CanonWiFi: @unchecked Sendable {
     private let lock = NSLock()
     private var found: [String: (camera: CanonCamera, missed: Int)] = [:]
 
-    /// Where cameras have been before. Searching often misses them, as Wi-Fi loses
-    /// messages sent to everyone, so these are asked directly as well.
+    /// The address of each camera's description, from before. Searching often misses
+    /// cameras, as Wi-Fi loses messages sent to everyone, so these are tried directly.
     public var addresses: [String] = []
 
     public func available() -> [PhoneInfo] { lock.withLock { found.values.map(\.camera.info) }.sorted { $0.name < $1.name } }
@@ -270,8 +270,10 @@ public final class CanonWiFi: @unchecked Sendable {
 
     /// Takes about 3 seconds. A camera that misses 4 in a row has gone.
     public func search() {
+        // A camera that's been here before is usually still at the same address.
+        for loc in addresses.compactMap(URL.init(string:)) where !hosts.contains(loc.host ?? "") { meet(loc) }
         var heard: [String: URL] = [:]
-        for (sender, text) in Self.ask(addresses) {
+        for (sender, text) in Self.ask(addresses.compactMap { URL(string: $0)?.host }) {
             guard text.contains("Canon"), let loc = Self.header("location", text).flatMap(URL.init(string:)), loc.host == sender,
                   let uuid = Self.header("usn", text)?.firstMatch(of: #/uuid:([0-9A-Za-z-]+)/#).map({ String($0.1) }) else { continue }
             heard[uuid] = loc
@@ -282,10 +284,7 @@ public final class CanonWiFi: @unchecked Sendable {
                 if !old.needsPassword && Date().timeIntervalSince(old.refreshed) > (old.cards.isEmpty ? 5 : 60) { try? old.refresh() }
                 continue
             }
-            guard let d = Self.description(loc), let c = Self.camera(from: d, uuid: uuid, host: loc.host!) else { continue }
-            try? c.refresh()
-            lock.withLock { found[uuid] = (c, 0) }
-            addresses = Array(([loc.host!] + addresses.filter { $0 != loc.host! }).prefix(4))
+            meet(loc)
         }
         lock.withLock {
             for uuid in found.keys where heard[uuid] == nil {
@@ -294,6 +293,19 @@ public final class CanonWiFi: @unchecked Sendable {
             }
         }
     }
+
+    private var hosts: Set<String> { lock.withLock { Set(found.values.compactMap(\.camera.base.host)) } }
+
+    /// Adds the camera at this address, if there is one.
+    private func meet(_ loc: URL) {
+        guard let host = loc.host, let d = Self.description(loc), let uuid = Self.uuid(from: d),
+              let c = Self.camera(from: d, uuid: uuid, host: host) else { return }
+        try? c.refresh()
+        lock.withLock { found[uuid] = (c, 0) }
+        addresses = Array(([loc.absoluteString] + addresses.filter { URL(string: $0)?.host != host }).prefix(4))
+    }
+
+    static func uuid(from xml: String) -> String? { xml.firstMatch(of: #/<UDN>\s*uuid:([0-9A-Za-z-]+)/#).map { String($0.1) } }
 
     /// Developer check: a pretend camera at a known address.
     public func add(_ base: URL, uuid: String = "demo") {
@@ -315,7 +327,7 @@ public final class CanonWiFi: @unchecked Sendable {
     private static func description(_ u: URL) -> String? {
         var out: String?
         let done = DispatchSemaphore(value: 0)
-        URLSession.shared.dataTask(with: URLRequest(url: u, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)) { d, _, _ in
+        URLSession.shared.dataTask(with: URLRequest(url: u, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 5)) { d, _, _ in
             out = d.map { String(decoding: $0, as: UTF8.self) }
             done.signal()
         }.resume()
