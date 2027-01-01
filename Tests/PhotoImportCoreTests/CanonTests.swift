@@ -92,7 +92,7 @@ final class PretendCanon: @unchecked Sendable {
     @Test func copiesOneCardExactlyAndOnlyOnce() throws {
         let (p, c, dir) = try camera(); defer { try? FileManager.default.removeItem(at: dir) }
         try c.refresh()
-        #expect(c.info.id == "camera:Canon EOS R3:12"); #expect(c.info.cards.map(\.type) == ["CFexpress", "SD"]); #expect(!c.info.byCable)
+        #expect(c.info.id == "camera:Canon EOS R3:12"); #expect(Cameras.model(of: c.info.id) == "Canon EOS R3"); #expect(Cameras.model(of: "camera:X") == "X"); #expect(c.info.cards.map(\.type) == ["CFexpress", "SD"]); #expect(!c.info.byCable)
         p.busy = 2
         let r = try run(c, dir)
         #expect(r.complete); #expect(r.copied == 6); #expect(r.items == 5)

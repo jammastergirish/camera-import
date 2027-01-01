@@ -112,6 +112,11 @@ public enum Cameras {
         return idPrefix + model + (s.isEmpty ? "" : ":" + s)
     }
 
+    /// "Canon EOS R3", from the ID made above.
+    public static func model(of id: String) -> String {
+        id.split(separator: ":").dropFirst().first.map(String.init) ?? "Camera"
+    }
+
     /// A card in a reader beats Wi-Fi, being far faster.
     public static func merge(_ reader: [PhoneInfo], _ wifi: [PhoneInfo]) -> [PhoneInfo] {
         reader + wifi.filter { w in !reader.contains { $0.id == w.id } }

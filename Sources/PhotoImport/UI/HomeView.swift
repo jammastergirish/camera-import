@@ -70,6 +70,10 @@ struct HomeView: View {
                 if p.needsPassword { loginRow(p) } else if p.isCamera && p.cards.isEmpty { note("Waiting for it to list its cards…") }
                 if p.isCamera { Spacer().frame(height: 8) }
             }
+            ForEach(state.missingCameras, id: \.self) { id in
+                Divider().overlay(Theme.divider)
+                missingRow(id)
+            }
         }
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -103,6 +107,21 @@ struct HomeView: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+
+    private func missingRow(_ id: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 10) {
+                icon("camera", dim: true)
+                Text(Cameras.model(of: id)).font(.system(size: 13)).foregroundStyle(Theme.textTertiary).lineLimit(1)
+                Spacer(minLength: 8)
+                Text("Not connected").font(.mono(11)).foregroundStyle(Theme.monoFaint)
+            }
+            note("Turn it on, then choose Connect in its Camera Control API menu.")
+        }
+        .padding(.vertical, 10)
+        .contentShape(Rectangle())
+        .contextMenu { Button("Forget This Camera") { state.forget(id) } }
     }
 
     private func note(_ text: String) -> some View {

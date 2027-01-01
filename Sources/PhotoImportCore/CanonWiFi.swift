@@ -268,7 +268,7 @@ public final class CanonWiFi: @unchecked Sendable {
         return CanonSource(card, camera: c, info: p)
     }
 
-    /// Takes about 3 seconds. A camera that misses 4 in a row has gone.
+    /// Takes about 3 seconds. A camera that misses 2 in a row has gone.
     public func search() {
         // A camera that's been here before is usually still at the same address.
         for loc in addresses.compactMap(URL.init(string:)) where !hosts.contains(loc.host ?? "") { meet(loc) }
@@ -286,10 +286,12 @@ public final class CanonWiFi: @unchecked Sendable {
             }
             meet(loc)
         }
-        lock.withLock {
-            for uuid in found.keys where heard[uuid] == nil {
-                found[uuid]!.missed += 1
-                if found[uuid]!.missed >= 4 { found[uuid] = nil }
+        // Not hearing from one may only mean a message got lost, so ask it directly.
+        for (uuid, host) in lock.withLock({ found.mapValues(\.camera.base.host) }) where heard[uuid] == nil {
+            let here = addresses.compactMap(URL.init(string:)).first { $0.host == host }.flatMap(Self.description).flatMap(Self.uuid) == uuid
+            lock.withLock {
+                let missed = here ? 0 : (found[uuid]?.missed ?? 0) + 1
+                if missed >= 2 { found[uuid] = nil } else { found[uuid]?.missed = missed }
             }
         }
     }

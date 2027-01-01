@@ -224,6 +224,11 @@ final class AppState: ObservableObject {
         }
     }
 
+    /// Cameras imported from over Wi-Fi before that aren't here now.
+    var missingCameras: [String] { knownCameras.filter { id in !phones.contains { $0.id == id } }.sorted() }
+    /// It won't be listed or copied from by itself until it's imported from again.
+    func forget(_ camera: String) { knownCameras.remove(camera) }
+
     private func lookForDevices() async {
         let demo = demoFolders.isEmpty ? nil : demoPhones
         let now = await Task.detached(priority: .utility) {
