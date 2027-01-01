@@ -51,10 +51,10 @@ If there's still nothing, turn off the camera's network setting while you use US
    anyone on your Wi-Fi can see and delete what's on the cards. The connection isn't
    encrypted, so only use it on a network you trust.
 
-## 4. Open Photo Import
+## 4. Open Camera Import
 
 Leave the camera on its connected screen. It should appear in the list within about 15
-seconds. If macOS asks whether Photo Import may find devices on your local network,
+seconds. If macOS asks whether Camera Import may find devices on your local network,
 click **Allow**. If you set a user name and password, type them in under the camera; the
 app keeps them in your Mac's keychain.
 
@@ -67,8 +67,10 @@ It's slow. The R3 sent a 34 MB RAW file in about 50 seconds (0.7 MB/s) at best, 
 29 MB one in about 6 minutes on a poor signal. Keep the camera near the router, or use a
 card reader, which is far faster.
 
-Photo Import only ever reads from a camera over Wi-Fi. To delete, put the card in a
-reader.
+Delete starts unticked for cameras. If you tick it, photos are deleted only when you press
+**Import and delete**, and only if an identical copy is on your Mac. Photos copied in an
+earlier import are read from the camera again first, so for a full card a reader is much
+quicker.
 
 If the camera stops answering, turn it off and on, then choose **Connect** again.
 

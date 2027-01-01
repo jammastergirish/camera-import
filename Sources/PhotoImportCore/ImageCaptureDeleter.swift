@@ -47,7 +47,7 @@ public final class ImageCaptureDeleter: NSObject, PhotoDeleter, ICDeviceBrowserD
             browser = b
             b.start()
             DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in
-                if self?.camera == nil { self?.end(PhoneError.failed("Image Capture couldn't find the phone. Check the cable, unlock the phone, and if the Mac asks to let Photo Import use it, click Allow.")) }
+                if self?.camera == nil { self?.end(PhoneError.failed("Image Capture couldn't find the phone. Check the cable, unlock the phone, and if the Mac asks to let Camera Import use it, click Allow.")) }
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 300) { [weak self] in
                 self?.end(PhoneError.failed(self?.isLocked == true ? "The phone stayed locked. Unlock it and import again." : "The phone took too long to answer."))

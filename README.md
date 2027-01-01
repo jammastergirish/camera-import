@@ -1,13 +1,13 @@
-# Photo Import
+# Camera Import
 
 A Mac app that copies every photo and video from an iPhone, an iPad or a camera's card
 to one folder, exactly as they're stored, checks each copy, and can then delete them
 from the phone or card. It doesn't use Photos or iCloud.
 
 Phones work by cable or Wi-Fi, but deleting needs a cable. Cameras work through a card
-reader, and Canon cameras over Wi-Fi too, but deleting needs the card in a reader.
+reader, and Canon cameras over Wi-Fi too.
 
-**[Download for macOS](https://github.com/jammastergirish/photo-import/releases/latest)**
+**[Download for macOS](https://github.com/jammastergirish/camera-import/releases/latest)**
 (macOS 26 or later, Apple Silicon)
 
 ![The window after importing five photos](www/img/window-light.png)
@@ -80,7 +80,15 @@ slower than a card reader. A photo copied over Wi-Fi isn't copied again from the
 "Keep copying new photos over Wi-Fi" starts for a camera after you've imported from it
 once by hand.
 
-Tried with an EOS R3 over Wi-Fi. Card readers have only been tried with sample cards.
+- **Deleting over Wi-Fi happens only when you press the button,** never while copying
+  new photos by itself. With Delete ticked, the button says **Import and delete**.
+- Photos copied in that same import have just been checked, so they're not read again.
+  Photos copied earlier are, which took about 40 seconds for each RAW on an EOS R3.
+- Files are deleted one at a time, and only if the camera says that the file isn't
+  protected and that its size and date haven't changed.
+
+Copying has been tried with an EOS R3 over Wi-Fi. Deleting over Wi-Fi has only been tried
+with a pretend camera. Card readers have only been tried with sample cards.
 
 ## More than one phone
 
@@ -145,7 +153,7 @@ To try it without a phone, use a folder laid out like one, with `DCIM` and
 `PhotoData/Photos.sqlite`:
 
 ```bash
-open -n build/PhotoImport.app --args -demoPhone <folder> -demoDestination <folder>
+open -n build/CameraImport.app --args -demoPhone <folder> -demoDestination <folder>
 ```
 
 Add `-demoCard <folder>` and `-demoCard2 <folder>` for a camera with a CFexpress and an SD
@@ -163,7 +171,7 @@ SIGN_ID="Developer ID Application: Your Name (TEAMID)" NOTARY_PROFILE="OneTapNot
 ```
 
 This signs the app, has Apple notarize it, and makes
-`build/PhotoImport-<version>.dmg` and a copy without the version in its name.
+`build/CameraImport-<version>.dmg` and a copy without the version in its name.
 Upload both to GitHub Releases. The website is the single page in `www/`.
 
 ## License

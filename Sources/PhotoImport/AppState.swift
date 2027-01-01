@@ -106,7 +106,7 @@ final class AppState: ObservableObject {
         let before = pictures.appendingPathComponent("Imported from iOS", isDirectory: true)
         let exists = { (u: URL) in FileManager.default.fileExists(atPath: u.path) }
         folder = saved ?? (exists(before) && !exists(now) ? before : now)
-        // Developer check: `open -n PhotoImport.app --args -demoPhone <folder> -demoDestination <folder>`
+        // Developer check: `open -n CameraImport.app --args -demoPhone <folder> -demoDestination <folder>`
         // imports from a folder on this Mac instead of a phone. `-demoWiFi YES`
         // pretends it's on Wi-Fi, and `-checkEvery 5` looks for new photos more often.
         if let source = AppState.store.string(forKey: "demoPhone"),
@@ -154,10 +154,13 @@ final class AppState: ObservableObject {
     private func wantsDelete(_ p: PhoneInfo) -> Bool {
         deleteChoices[p.id] ?? (p.id == mainPhone && AppState.store.object(forKey: "deleteAfter") as? Bool ?? true)
     }
-    /// Apple only allows deleting by cable.
-    var willDelete: Bool { deleteAfter && !onWiFi }
+    /// Apple only allows deleting by cable. Cameras allow it over Wi-Fi too.
+    var canDelete: Bool { phone.map { $0.byCable || $0.isCamera } ?? true }
+    var willDelete: Bool { deleteAfter && canDelete }
     /// Copying new photos by itself, so there's nothing to start by hand.
-    var isWatching: Bool { phone.map(copiesByItself) ?? false }
+    /// With Delete ticked there is, as copying by itself never deletes.
+    var isWatching: Bool { isAutomaticallyCopied && !willDelete }
+    var isAutomaticallyCopied: Bool { phone.map(copiesByItself) ?? false }
     /// Cameras aren't paired like phones are, so one has to be imported from by
     /// hand before it's trusted.
     private func copiesByItself(_ p: PhoneInfo) -> Bool {
@@ -342,6 +345,7 @@ final class AppState: ObservableObject {
 
     /// Where the list of what's been imported is kept. Outside the import
     /// folder, so it stays put when the photos move to Lightroom.
+    /// Its name is the app's old one, so that nobody loses their list.
     var dataFolder: URL {
         !demoFolders.isEmpty ? folder.appendingPathExtension("data")
             : URL.applicationSupportDirectory.appendingPathComponent("Photo Import", isDirectory: true)
@@ -376,8 +380,8 @@ final class AppState: ObservableObject {
         let cards = phone.cards.filter { isOn($0, in: phone) }
         let deleting = willDelete && !automatic
         nonisolated(unsafe) let deleter: PhotoDeleter? = deleting && demo == nil && !phone.isCamera ? ImageCaptureDeleter(phone) : nil
-        outcomes[phone.id]?.notDeleting = willDelete || automatic ? nil : onWiFi
-            ? phone.isCamera ? nil : "Nothing was deleted, because the \(kind) is on Wi-Fi. To delete, plug it in and import again."
+        outcomes[phone.id]?.notDeleting = willDelete || automatic ? nil : !canDelete
+            ? "Nothing was deleted, because the \(kind) is on Wi-Fi. To delete, plug it in and import again."
             : "Nothing was deleted, because Delete wasn't ticked. To delete, tick it and import again."
         let skipping = catalogsToSkip
 
@@ -385,7 +389,7 @@ final class AppState: ObservableObject {
         let thread = Thread { [weak self] in
             let outcome: Result<ImportResult, Error> = Result {
                 let sources: [(PhoneSource, PhotoDeleter?)] = try phone.isCamera
-                    ? cards.map { (try Cameras.source($0, in: phone), deleting && $0.root.isFileURL ? CardDeleter($0) : nil) }
+                    ? cards.map { (try Cameras.source($0, in: phone), deleting ? try Cameras.deleter($0, in: phone) : nil) }
                     : [(Self.open(phone, demo), deleter)]
                 var total = ImportResult()
                 for (source, deleter) in sources where !total.cancelled {

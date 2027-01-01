@@ -7,6 +7,8 @@ import Testing
 final class PretendCanon: @unchecked Sendable {
     var files: [String: Data] = [:]                   // "cfex/100EOSR3/053A0001.CR3"
     var password: String?
+    var protected = Set<String>(), refuseDeletes = false
+    var deletes: [String] = []
     var busy = 0, short = false, requests: [String] = []
     private let s: Int32
     let base: URL
@@ -32,12 +34,17 @@ final class PretendCanon: @unchecked Sendable {
     private func answer(_ c: Int32) {
         var b = [UInt8](repeating: 0, count: 8192), text = ""
         while !text.contains("\r\n\r\n") { let n = recv(c, &b, b.count, 0); if n <= 0 { return }; text += String(decoding: b[..<n], as: UTF8.self) }
-        let path = text.split(separator: " ")[1]
+        let path = text.split(separator: " ")[1], method = text.split(separator: " ")[0]
         requests.append(String(path))
         var status = "200 OK", extra = "", body = Data()
         if let password, !accepts(text, String(path), password) {
             status = "401 Unauthorized"; extra = "WWW-Authenticate: Digest realm=\"cam\", nonce=\"abc\", qop=\"auth\", algorithm=MD5\r\n"
         } else if path.contains("/contents/") && busy > 0 { busy -= 1; status = "503 Service Unavailable" }
+        else if method == "DELETE" {
+            deletes.append(String(path))
+            let k = String(path.dropFirst("/ccapi/ver110/contents/".count))
+            if refuseDeletes { status = "400 Bad Request" } else if files[k] == nil { status = "404 Not Found" } else { files[k] = nil; body = Data("{}".utf8) }
+        }
         else if let d = reply(String(path)) { body = d } else { status = "404 Not Found" }
         let cut = short && !path.contains("?") && path.hasSuffix(".CR3")
         var out = Data("HTTP/1.1 \(status)\r\n\(extra)Content-Length: \(body.count)\r\nConnection: close\r\n\r\n".utf8) + (cut ? body.dropLast(10) : body)
@@ -48,7 +55,7 @@ final class PretendCanon: @unchecked Sendable {
         guard let h = text.split(separator: "\r\n").first(where: { $0.hasPrefix("Authorization: Digest") }) else { return false }
         func v(_ k: String) -> String { h.firstMatch(of: try! Regex("[ ,]\(k)=\"?([^\",]*)")).map { String($0.output[1].substring!) } ?? "" }
         func md5(_ s: String) -> String { Insecure.MD5.hash(data: Data(s.utf8)).map { String(format: "%02x", $0) }.joined() }
-        return v("response") == md5([md5("me:cam:\(password)"), "abc", v("nc"), v("cnonce"), "auth", md5("GET:\(path)")].joined(separator: ":"))
+        return v("response") == md5([md5("me:cam:\(password)"), "abc", v("nc"), v("cnonce"), "auth", md5("\(text.split(separator: " ")[0]):\(path)")].joined(separator: ":"))
     }
 
     private func reply(_ path: String) -> Data? {
@@ -65,7 +72,7 @@ final class PretendCanon: @unchecked Sendable {
         guard p.hasPrefix(c + "/") else { return nil }
         let rest = String(p.dropFirst(c.count + 1)), inside = files.keys.filter { $0.hasPrefix(rest + "/") }.sorted()
         if let d = files[rest] {
-            return q == "kind=info" ? json(["filesize": d.count, "lastmodifieddate": "Fri, 01 Jan 2027 09:30:0\(d.count % 10) GMT"]) : d
+            return q == "kind=info" ? json(["filesize": d.count, "protect": protected.contains(rest) ? "enable" : "disable", "lastmodifieddate": "Fri, 01 Jan 2027 09:30:0\(d.count % 10) GMT"]) : d
         }
         if !rest.contains("/") { return json(["path": Set(inside.map { c + "/" + $0.split(separator: "/").prefix(2).joined(separator: "/") }).sorted()]) }
         if q == "kind=number" { return json(["contentsnumber": inside.count, "pagenumber": (inside.count + 1) / 2]) }      // 2 to a page
@@ -83,10 +90,64 @@ final class PretendCanon: @unchecked Sendable {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("canon-" + UUID().uuidString)
         return (p, CanonCamera(uuid: "demo", base: p.base, model: "Canon"), dir)
     }
-    private func run(_ c: CanonCamera, _ dir: URL, card: String = "cfex") throws -> ImportResult {
-        let i = c.info
-        return try Importer(phone: CanonSource(try #require(i.cards.first { $0.volume == card }), camera: c, info: i),
-                            folder: dir.appendingPathComponent("in"), dataFolder: dir.appendingPathComponent("data")).run()
+    private func run(_ c: CanonCamera, _ dir: URL, card: String = "cfex", delete: Bool = false) throws -> ImportResult {
+        let i = c.info, card = try #require(i.cards.first { $0.volume == card })
+        return try Importer(phone: CanonSource(card, camera: c, info: i), folder: dir.appendingPathComponent("in"), dataFolder: dir.appendingPathComponent("data"),
+                            deleter: delete ? CanonDeleter(card: card, camera: c) : nil).run()
+    }
+
+    @Test func copiesThenDeletesWithoutReadingTwice() throws {
+        let (p, c, dir) = try camera(); defer { try? FileManager.default.removeItem(at: dir) }
+        p.password = "right"; c.setLogin("me", "right"); try c.refresh()
+        p.protected = ["cfex/100EOSR3/053A0003.CR3"]
+        let r = try run(c, dir, delete: true)
+        #expect(r.copied == 6); #expect(r.deleted == 4); #expect(r.deleteNote?.contains("protected") == true, "\(r.deleteNote ?? "")")
+        #expect(p.files.keys.sorted() == ["cfex/100EOSR3/053A0003.CR3", "sd/100EOSR3/053A0009.CR3"], "kept the protected photo and the other card")
+        #expect(!p.deletes.contains { $0.contains("0003") }, "never even asked")
+        #expect(p.requests.filter { $0.hasSuffix("053A0001.CR3") }.count <= 4, "\(p.requests.filter { $0.hasSuffix("053A0001.CR3") })")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: dir.appendingPathComponent("in").path).filter { !$0.hasPrefix(".") }.count == 6)
+    }
+
+    @Test func readsEarlierPhotosAgainBeforeDeleting() throws {
+        let (p, c, dir) = try camera(); defer { try? FileManager.default.removeItem(at: dir) }
+        try c.refresh(); _ = try run(c, dir)
+        #expect(p.deletes.isEmpty, "only copied")
+        // One is a different photo with the same name, size and date. The Mac's copy of another has gone, and another has changed.
+        let k = "cfex/100EOSR3/053A0001.CR3"; p.files[k]![500] ^= 1
+        try FileManager.default.removeItem(at: dir.appendingPathComponent("in/053A0004.CR3"))
+        var d = try Data(contentsOf: dir.appendingPathComponent("in/053A0005.CR3")); d[9] ^= 1; try d.write(to: dir.appendingPathComponent("in/053A0005.CR3"))
+        p.requests = []
+        p.protected = ["cfex/100EOSR3/053A0002.WAV"]
+        let first = try run(c, dir, delete: true)
+        #expect(!p.requests.contains { $0.hasSuffix("053A0002.CR3") }, "a protected photo isn't read again")
+        #expect(p.files["cfex/100EOSR3/053A0002.CR3"] != nil, "part of it is protected, so all of it stays")
+        #expect(first.deleteNote?.contains("1 is protected") == true, "\(first.deleteNote ?? "")")
+        #expect(p.requests.contains { $0.hasSuffix("053A0003.CR3") }, "read again")
+        p.protected = []
+        let r = try run(c, dir, delete: true)
+        #expect(first.deleted == 1); #expect(r.deleted == 1); #expect(p.files[k] != nil); #expect(p.files["cfex/100EOSR3/053A0004.CR3"] != nil); #expect(p.files["cfex/100EOSR3/053A0005.CR3"] != nil)
+        #expect(p.files["cfex/100EOSR3/053A0002.WAV"] == nil, "the voice memo goes with its photo")
+    }
+
+    @Test func neverDeletesAFolderOrAChangedFile() throws {
+        let (p, c, dir) = try camera(); defer { try? FileManager.default.removeItem(at: dir) }
+        try c.refresh()
+        let root = "/ccapi/ver110/contents", name = root + "/cfex/100EOSR3/053A0001.CR3"
+        guard case .file(let f) = try CanonSource(try #require(c.info.cards.first), camera: c, info: c.info).item("DCIM/100EOSR3/053A0001.CR3") else { Issue.record("no file"); return }
+        for bad in [root, root + "/", root + "/cfex", root + "/cfex/100EOSR3", root + "/cfex/100EOSR3/", root + "/cfex/100EOSR3/..", root + "/cfex/../x.CR3", "/ccapi/ver100/x/y.z", ""] {
+            #expect(try !c.delete(bad, f), "\(bad)")
+        }
+        #expect(try !c.delete(name, PhoneFile(path: f.path, size: f.size + 1, created: f.created, modified: f.modified)))
+        #expect(try !c.delete(name, PhoneFile(path: f.path, size: f.size, created: f.created, modified: f.modified?.addingTimeInterval(1))))
+        #expect(p.deletes.isEmpty)
+        #expect(try c.delete(name, f)); #expect(p.deletes == [name])
+    }
+
+    @Test func saysSoWhenTheCameraRefusesToDelete() throws {
+        let (p, c, dir) = try camera(); defer { try? FileManager.default.removeItem(at: dir) }
+        try c.refresh(); p.refuseDeletes = true
+        let r = try run(c, dir, delete: true)
+        #expect(r.copied == 6); #expect(r.deleted == 0); #expect(r.deleteNote?.contains("error 400") == true, "\(r.deleteNote ?? "")"); #expect(p.deletes.count == 1, "stopped at the first refusal")
     }
 
     @Test func copiesOneCardExactlyAndOnlyOnce() throws {

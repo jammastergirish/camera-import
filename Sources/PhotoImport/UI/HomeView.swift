@@ -13,7 +13,7 @@ struct HomeView: View {
     var body: some View {
         VStack(spacing: 0) {
             // GraphiteEmber's WindowTitleBar, without its status badge.
-            Text("PHOTO IMPORT")
+            Text("CAMERA IMPORT")
                 .font(.mono(12, weight: .medium))
                 .tracking(0.8)
                 .foregroundStyle(Theme.textPrimary)
@@ -176,8 +176,8 @@ struct HomeView: View {
         VStack(alignment: .leading, spacing: 10) {
             option("Delete from \(state.kind) after import",
                    Binding(get: { state.willDelete }, set: { state.deleteAfter = $0 }), note: deleteHint)
-                .disabled(state.onWiFi)
-                .opacity(state.onWiFi ? 0.55 : 1)
+                .disabled(!state.canDelete)
+                .opacity(state.canDelete ? 1 : 0.55)
             Divider().overlay(Theme.divider)
             option("Keep copying new photos over Wi-Fi", $state.autoCopy, note: autoCopyHint)
             Divider().overlay(Theme.divider)
@@ -214,18 +214,18 @@ struct HomeView: View {
     private var autoCopyHint: String? {
         guard state.autoCopy else { return nil }
         if state.phone == nil { return "Waiting for your iPhone or iPad." }
-        if state.phone?.isCamera == true && !state.isWatching && state.onWiFi { return "For this camera, starts after you've imported from it once." }
+        if state.phone?.isCamera == true && !state.isAutomaticallyCopied && state.onWiFi { return "For this camera, starts after you've imported from it once." }
         if !state.onWiFi { return "Paused while the \(state.kind) is \(state.phone?.isCamera == true ? "in a card reader" : "on a cable")." }
         return state.phones.count > 1 ? "Checks each device on Wi-Fi every minute while this app is open. Never deletes."
             : "Checks every minute while this app is open. Never deletes."
     }
 
     private var deleteHint: String? {
-        if state.onWiFi && state.phone?.isCamera == true { return "To delete, put the card in a reader." }
-        if state.onWiFi { return "Apple only allows deleting by cable. Plug the \(state.kind) in to delete." }
+        if !state.canDelete { return "Apple only allows deleting by cable. Plug the \(state.kind) in to delete." }
         guard state.deleteAfter else { return nil }
         if state.phone?.isCamera == true {
             return "Permanent. Only from ticked cards, and only photos with an identical copy on this Mac."
+                + (state.onWiFi ? " Photos copied earlier are read again first, which is slow over Wi-Fi." : "")
         }
         return "Permanent: they skip Recently Deleted. Only photos with an identical copy on this Mac are deleted."
     }
@@ -333,7 +333,8 @@ struct HomeView: View {
         if state.status == .stopping { return "Stopping…" }
         switch p.phase {
         case .listing: return p.filesFound == 0 ? "\(state.phone?.isCamera == true ? "Reading the card" : "Unlock the phone if it's locked")" : "files found so far"
-        case .deleting: return state.phone?.isCamera == true ? "Leave the card in" : "Keep the \(state.kind) unlocked"
+        case .deleting where state.phone?.isCamera == true && !p.currentName.isEmpty: return "Checking \(p.currentName) first"
+        case .deleting: return state.phone?.isCamera == true ? state.onWiFi ? "Keep the camera on" : "Leave the card in" : "Keep the \(state.kind) unlocked"
         case .copying:
             guard state.bytesPerSecond > 0, p.bytesTotal > p.bytesDone else { return p.currentName }
             let left = Double(p.bytesTotal - p.bytesDone) / state.bytesPerSecond

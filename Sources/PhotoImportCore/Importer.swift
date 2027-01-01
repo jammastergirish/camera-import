@@ -353,6 +353,7 @@ public final class Importer: @unchecked Sendable {
             throw PhoneError.failed("what was read back from the disk isn't what the \(phone.kind) sent")
         }
         ok = true
+        justRead[path] = before
         return Staged(file: before, url: url, sha256: arrived)
     }
 
@@ -480,12 +481,18 @@ public final class Importer: @unchecked Sendable {
 
     // MARK: Deleting
 
+    private var justRead: [String: PhoneFile] = [:]     // whole, and checked, in this import
+
     /// Cameras reuse names, and a card can be written to by anything, so the file
-    /// on the card is read again. A phone's date and size are enough.
+    /// on the card is read again. A phone's date and size are enough. So are a
+    /// camera's on slow Wi-Fi, for a file that was read in this same import.
     private func isStill(_ f: PhoneFile, _ sha: String) throws -> Bool {
         guard phone.kind == "camera" else { return true }
+        if phone.finishesFiles && justRead[f.path] == f { return true }
         var hash = SHA256()
-        try phone.read(f.path) { try checkCancelled(); hash.update(bufferPointer: $0) }
+        let finish = phone.finishesFiles && f.size < 200_000_000
+        try phone.read(f.path) { if !finish { try checkCancelled() }; hash.update(bufferPointer: $0) }
+        try checkCancelled()
         return Disk.hex(hash.finalize()) == sha
     }
 
@@ -516,12 +523,13 @@ public final class Importer: @unchecked Sendable {
     /// every file is unchanged on the phone and has a copy on this Mac that
     /// reads back with the recorded SHA-256.
     private func deleteImported(_ items: [Item], _ record: Record, _ deleter: PhotoDeleter) throws {
-        var safe: [Item] = [], unproven = 0
+        var safe: [Item] = [], unproven = 0, protected = 0
         for item in items where item.hasOriginal && !item.unreadable {
             try checkCancelled()
             progress.currentName = (item.path as NSString).lastPathComponent
             tell()
             do {
+                if try item.files.contains(where: { try phone.isProtected($0.path) }) { protected += 1; continue }
                 if try item.files.allSatisfy({ try isProven($0, record) }) { safe.append(item) } else { unproven += 1 }
             } catch {
                 try rethrowIfFatal(error)
@@ -529,11 +537,14 @@ public final class Importer: @unchecked Sendable {
             }
         }
         var notes: [String] = []
+        if protected > 0 { notes.append("\(protected) \(protected == 1 ? "is" : "are") protected in the camera, so \(protected == 1 ? "it was" : "they were") left there.") }
         if unproven > 0 {
             notes.append("\(unproven) \(unproven == 1 ? "was" : "were") left on the \(phone.kind), because no identical copy could be found on this Mac to check against.")
         }
         if !safe.isEmpty {
             try checkCancelled()
+            progress.currentName = ""
+            tell()
             var failure: String?
             do { try deleter.delete(safe.flatMap(\.files)) }
             catch { failure = error.localizedDescription }

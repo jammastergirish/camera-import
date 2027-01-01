@@ -7,7 +7,7 @@ let package = Package(
         .macOS(.v26)
     ],
     products: [
-        .executable(name: "PhotoImport", targets: ["PhotoImport"])
+        .executable(name: "CameraImport", targets: ["PhotoImport"])
     ],
     dependencies: [
         // Shared "Graphite & Ember" theme, components and build scripts.

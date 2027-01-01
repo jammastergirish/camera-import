@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 import GraphiteEmber
 
-// Photo Import's own pieces. The shared theme and components come from the
+// Camera Import's own pieces. The shared theme and components come from the
 // GraphiteEmber package.
 
 // MARK: - Drawn artwork (app icon)

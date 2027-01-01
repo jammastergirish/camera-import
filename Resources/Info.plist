@@ -3,21 +3,21 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDisplayName</key>
-	<string>Photo Import</string>
+	<string>Camera Import</string>
 	<key>CFBundleExecutable</key>
-	<string>PhotoImport</string>
+	<string>CameraImport</string>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
 	<string>com.photoimport.app</string>
 	<key>CFBundleName</key>
-	<string>Photo Import</string>
+	<string>Camera Import</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.5.1</string>
+	<string>0.6.0</string>
 	<key>CFBundleVersion</key>
-	<string>7</string>
+	<string>8</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>26.0</string>
 	<key>NSHumanReadableCopyright</key>
@@ -28,8 +28,8 @@
 		<true/>
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Photo Import uses this to find your camera on Wi-Fi and copy photos from it.</string>
+	<string>Camera Import uses this to find your camera on Wi-Fi, copy photos from it, and delete them when you tick Delete.</string>
 	<key>NSRemovableVolumesUsageDescription</key>
-	<string>Photo Import uses this to read your camera's cards, and to delete photos when you tick Delete.</string>
+	<string>Camera Import uses this to read your camera's cards, and to delete photos when you tick Delete.</string>
 </dict>
 </plist>

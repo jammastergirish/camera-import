@@ -126,6 +126,10 @@ public enum Cameras {
         card.root.isFileURL ? CardSource(card, camera: camera) : try CanonWiFi.shared.source(card, in: camera, fresh: fresh)
     }
 
+    public static func deleter(_ card: CardInfo, in camera: PhoneInfo) throws -> PhotoDeleter {
+        card.root.isFileURL ? CardDeleter(card) : try CanonWiFi.shared.deleter(card, in: camera)
+    }
+
     struct Look { var card: CardInfo; var model: String; var serial: String }
     private static let lock = NSLock()
     nonisolated(unsafe) private static var looks: [String: Look] = [:]

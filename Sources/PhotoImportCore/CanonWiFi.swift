@@ -59,7 +59,7 @@ public final class CanonCamera: NSObject, URLSessionDataDelegate, @unchecked Sen
     private var current: Transfer?
 
     /// Blocks until the whole answer has arrived.
-    private func fetch(_ path: String, query: String? = nil, timeout: TimeInterval? = nil, _ piece: @escaping (Data) throws -> Void) throws {
+    private func fetch(_ path: String, query: String? = nil, method: String = "GET", timeout: TimeInterval? = nil, _ piece: @escaping (Data) throws -> Void) throws {
         oneAtATime.lock()
         defer { oneAtATime.unlock() }
         var c = URLComponents(url: base, resolvingAgainstBaseURL: false)!
@@ -67,6 +67,7 @@ public final class CanonCamera: NSObject, URLSessionDataDelegate, @unchecked Sen
         c.query = query
         var request = URLRequest(url: c.url!)
         request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.httpMethod = method
         if let timeout { request.timeoutInterval = timeout }
         for attempt in 0..<6 {
             let t = Transfer()
@@ -200,6 +201,28 @@ public final class CanonCamera: NSObject, URLSessionDataDelegate, @unchecked Sen
         return f.date(from: s)
     }
 
+    func isProtected(_ path: String) throws -> Bool { try json(path, query: "kind=info")["protect"] as? String != "disable" }
+
+    /// Deletes one file, if it's still exactly `f` and isn't protected. Returns
+    /// false if it was left alone.
+    func delete(_ path: String, _ f: PhoneFile) throws -> Bool {
+        oneAtATime.lock()
+        defer { oneAtATime.unlock() }
+        // Deleting a folder would delete everything in it, so be sure this is
+        // card/folder/file.
+        guard let contentsPath, path.hasPrefix(contentsPath + "/") else { return false }
+        let parts = path.dropFirst(contentsPath.count + 1).split(separator: "/", omittingEmptySubsequences: false)
+        guard parts.count == 3, parts.allSatisfy({ !$0.isEmpty && !$0.hasPrefix(".") }), parts[2].contains(".") else { return false }
+        do {
+            let j = try json(path, query: "kind=info")
+            guard j["protect"] as? String == "disable", (j["filesize"] as? NSNumber)?.int64Value == f.size,
+                  (j["lastmodifieddate"] as? String).flatMap(Self.date) == f.modified else { return false }
+            infos[path] = nil
+            try fetch(path, method: "DELETE") { _ in }
+        } catch PhoneError.notFound {}           // a voice memo can go with its photo
+        return true
+    }
+
     func forgetFiles() { oneAtATime.lock(); infos = [:]; oneAtATime.unlock() }
     func read(_ path: String, _ piece: @escaping (Data) throws -> Void) throws { try fetch(path, piece) }
     func answers() -> Bool { (try? json(base.path, timeout: 8)) != nil }
@@ -233,6 +256,7 @@ public final class CanonSource: PhoneSource {
     public func read(_ path: String, _ piece: (UnsafeRawBufferPointer) throws -> Void) throws {
         try withoutActuallyEscaping(piece) { piece in try camera.read(real(path)) { try $0.withUnsafeBytes(piece) } }
     }
+    public func isProtected(_ path: String) throws -> Bool { try camera.isProtected(real(path)) }
     public func isConnected() -> Bool { camera.answers() }
     public func version() throws -> String? { try camera.version(card) }
     public func library() throws -> [String]? {
@@ -240,6 +264,21 @@ public final class CanonSource: PhoneSource {
             var stems = Set<String>()
             return try list("DCIM/" + folder).sorted().filter { stems.insert(Filing.baseStem($0).lowercased()).inserted }.map { "DCIM/\(folder)/\($0)" }
         }
+    }
+}
+
+/// Deletes files from a card in a camera on Wi-Fi. The importer has already proved
+/// each one has an identical copy.
+struct CanonDeleter: PhotoDeleter {
+    let card: CardInfo
+    let camera: CanonCamera
+
+    func delete(_ files: [PhoneFile]) throws {
+        var kept = 0
+        for f in files where f.path.hasPrefix("DCIM/") {
+            if try !camera.delete(card.root.path + f.path.dropFirst(4), f) { kept += 1 }
+        }
+        if kept > 0 { throw PhoneError.failed("They may be protected in the camera, or have changed.") }
     }
 }
 
@@ -266,6 +305,11 @@ public final class CanonWiFi: @unchecked Sendable {
         guard let c = p.canon.flatMap(camera) else { throw PhoneError.disconnected }
         if fresh { c.forgetFiles() }
         return CanonSource(card, camera: c, info: p)
+    }
+
+    func deleter(_ card: CardInfo, in p: PhoneInfo) throws -> PhotoDeleter {
+        guard let c = p.canon.flatMap(camera) else { throw PhoneError.disconnected }
+        return CanonDeleter(card: card, camera: c)
     }
 
     /// Takes about 3 seconds. A camera that misses 2 in a row has gone.
