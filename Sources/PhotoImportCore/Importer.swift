@@ -399,13 +399,17 @@ public final class Importer: @unchecked Sendable {
     }
 
     /// Puts a checked copy where it belongs. If a different file is there, the
-    /// new one is saved beside it as "… v2". Nothing is ever replaced.
+    /// new one is saved beside it: as "…_original" if that file is this one,
+    /// edited since it was imported, or else as "… v2". Nothing is ever replaced.
     private func place(_ s: Staged, _ wanted: URL, _ record: Record) throws {
-        let name = wanted.lastPathComponent, folder = wanted.deletingLastPathComponent()
+        let folder = wanted.deletingLastPathComponent()
+        let edited = record.entry(s.file, device: phone.id).map { URL(fileURLWithPath: $0.path) }
+            .flatMap { $0.deletingLastPathComponent().path == folder.path && Disk.exists($0) ? $0 : nil }
+        let name = (edited ?? wanted).lastPathComponent
         do {
             var version = 1
             while true {
-                let url = folder.appendingPathComponent(version == 1 ? name : Filing.tagged(name, " v\(version)"))
+                let url = folder.appendingPathComponent(version == 1 ? name : Filing.spare(name, version, original: edited != nil))
                 if Disk.exists(url) {
                     guard try Disk.size(url) == s.file.size && Disk.sha256(url) == s.sha256 else { version += 1; continue }
                     try FileManager.default.removeItem(at: s.url)      // the same bytes are already there

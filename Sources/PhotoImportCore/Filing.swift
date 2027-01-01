@@ -32,11 +32,20 @@ enum Filing {
         return ns.deletingPathExtension + tag + (ext.isEmpty ? "" : "." + ext)
     }
 
-    /// Undoes `numbered` and the " v2" tag: which photo a saved name belongs
+    /// What to try calling a copy when `name` is taken, for the 2nd try onwards:
+    /// "IMG_0001 v2.HEIC", or "IMG_0001_original.HEIC" if it's the untouched
+    /// original of an edited copy called `name`.
+    static func spare(_ name: String, _ attempt: Int, original: Bool) -> String {
+        guard original else { return tagged(name, " v\(attempt)") }
+        let plain = name.replacing(#/_original( v\d+)?(?=(\.[^.]*)?$)/#, with: "")
+        return tagged(plain, "_original" + (attempt == 2 ? "" : " v\(attempt - 1)"))
+    }
+
+    /// Undoes `numbered` and `spare`: which photo a saved name belongs
     /// to, and the number it was given.
     static func parse(saved: String) -> (base: String, number: Int) {
         var stem = (saved as NSString).deletingPathExtension
-        if let m = stem.firstMatch(of: #/ v\d+$/#) { stem.removeSubrange(m.range) }
+        if let m = stem.firstMatch(of: #/( v\d+|_original)+$/#) { stem.removeSubrange(m.range) }
         var n = 1
         if let m = stem.firstMatch(of: #/ \((\d+)\)$/#), let k = Int(m.1) { n = k; stem.removeSubrange(m.range) }
         return (baseStem(stem + ".x").lowercased(), n)

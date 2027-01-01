@@ -169,13 +169,40 @@ final class FakeDeleter: PhotoDeleter {
         #expect(try f.run().copied == 1); #expect(f.saved("IMG_0001.HEIC") == d)
     }
 
+    @Test func keepsTheOriginalBesideAnEditedCopy() throws {
+        let f = try Fixture()
+        let d = try f.add(heic, Fixture.random(1000))
+        _ = try f.run()
+        let edit = { (name: String, text: String) in try Data(text.utf8).write(to: f.dest.appendingPathComponent(name)) }
+        try edit("IMG_0001.HEIC", "edited")
+        #expect(try f.run().copied == 1); #expect(try f.run().copied == 0, "only once")
+        try edit("IMG_0001.HEIC", "edited more")
+        #expect(try f.run().copied == 0, "the original is already there")
+        #expect(f.photos() == ["IMG_0001.HEIC", "IMG_0001_original.HEIC"])
+        #expect(f.saved("IMG_0001_original.HEIC") == d); #expect(f.saved("IMG_0001.HEIC") == Data("edited more".utf8))
+        try edit("IMG_0001_original.HEIC", "edited too")
+        #expect(try f.run().copied == 1); #expect(f.saved("IMG_0001_original v2.HEIC") == d)
+        // A newer version from the phone is still "v2", and its original is kept too.
+        let newer = try f.add(heic, Fixture.random(900), created: "2026-05-06")
+        #expect(try f.run().copied == 1); #expect(f.saved("IMG_0001 v2.HEIC") == newer)
+        try edit("IMG_0001 v2.HEIC", "edited")
+        #expect(try f.run().copied == 1); #expect(f.saved("IMG_0001 v2_original.HEIC") == newer)
+        #expect(f.photos().count == 5)
+    }
+
+    @Test func savedNamesSayWhichPhotoTheyAre() {
+        for n in ["IMG_0001 (2).HEIC", "IMG_0001 (2) v2.HEIC", "IMG_0001 (2)_original.HEIC", "IMG_0001 (2)_original v2.HEIC", "IMG_0001 (2) v2_original.HEIC"] {
+            #expect(Filing.parse(saved: n) == ("img_0001", 2), "\(n)")
+        }
+    }
+
     @Test func copiesAgainIfTheSavedCopyIsCutShort() throws {
         let f = try Fixture()
         let d = try f.add(heic, Fixture.random(1000))
         _ = try f.run()
         try Data("cut".utf8).write(to: f.dest.appendingPathComponent("IMG_0001.HEIC"))
         #expect(try f.run().copied == 1)
-        #expect(f.saved("IMG_0001 v2.HEIC") == d)
+        #expect(f.saved("IMG_0001_original.HEIC") == d)
         #expect(f.saved("IMG_0001.HEIC") == Data("cut".utf8), "never replaces a file, even a bad one")
     }
 

@@ -44,6 +44,9 @@ A file isn't copied if the import folder already has one with the same name and
 exact size, whoever put it there. Nor is one in the record that has since moved
 out of the folder. **Copy them again** overrides that second rule.
 
+If you edit a copy in the import folder while the photo is still on the phone, the
+app copies the original again as `IMG_0001_original.HEIC` and leaves your edit alone.
+
 ## Copying new photos as you take them
 
 Tick **Keep copying new photos over Wi-Fi** and the app looks for new photos once a
