@@ -122,8 +122,8 @@ once by hand.
 - **Files are deleted one at a time.** Just before each one, the app asks the camera again
   whether it's protected and whether its size and date are the same.
 
-Copying has been tried with an EOS R3 over Wi-Fi. Deleting over Wi-Fi has only been tried
-with a pretend camera. Card readers have only been tried with sample cards.
+Copying and deleting over Wi-Fi have been tried with one EOS R3, though deleting only with
+two photos so far. Card readers have only been tried with sample cards.
 
 ## More than one phone
 
