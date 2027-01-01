@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>iOS Photo Import — every photo off your iPhone, byte for byte</title>
+    <meta
+      name="description"
+      content="Copy every photo and video from your iPhone to one folder on your Mac, exactly as the phone stores them, by cable or Wi-Fi. Checks every copy, and can then delete them from the phone. Free for macOS."
+    />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 56 56'%3E%3Crect x='3' y='3' width='50' height='50' rx='12' fill='%231F1F1E'/%3E%3Ccircle cx='28' cy='28' r='13.5' fill='none' stroke='%23E8742E' stroke-width='2.75'/%3E%3Ccircle cx='28' cy='28' r='7.5' fill='%23E8742E'/%3E%3C/svg%3E"
+    />
+    <style>
+      :root {
+        --ember: #e8742e;
+        --ember-text: #c2591f;
+        --ember-tint: rgba(232, 116, 46, 0.13);
+        --bg: #f3f3f2;
+        --card: #ffffff;
+        --border: rgba(0, 0, 0, 0.1);
+        --text: #2c2c2a;
+        --text-2: #55554f;
+        --text-3: #8b8b85;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --ember-text: #f08a48;
+          --ember-tint: rgba(232, 116, 46, 0.16);
+          --bg: #1c1c1b;
+          --card: rgba(255, 255, 255, 0.045);
+          --border: rgba(255, 255, 255, 0.1);
+          --text: #e2e2dd;
+          --text-2: #a3a39d;
+          --text-3: #87877f;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family: -apple-system, system-ui, "Segoe UI", Roboto, sans-serif;
+        line-height: 1.5;
+        -webkit-font-smoothing: antialiased;
+      }
+      img {
+        max-width: 100%;
+        display: block;
+      }
+      .wrap {
+        max-width: 960px;
+        margin: 0 auto;
+        padding: 0 22px;
+      }
+      .mono {
+        font-family: ui-monospace, "SF Mono", Menlo, monospace;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        font-size: 11px;
+        color: var(--text-2);
+      }
+      a {
+        color: var(--ember-text);
+        text-decoration: none;
+      }
+      a:hover {
+        text-decoration: underline;
+      }
+      kbd {
+        font-family: ui-monospace, "SF Mono", Menlo, monospace;
+        font-size: 0.9em;
+        border: 1px solid var(--border);
+        border-radius: 5px;
+        padding: 1px 5px;
+      }
+
+      header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 20px 0;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-weight: 600;
+      }
+      .brand svg {
+        width: 26px;
+        height: 26px;
+      }
+
+      .hero {
+        text-align: center;
+        padding: 40px 0 8px;
+      }
+      .hero h1 {
+        font-size: 42px;
+        margin: 0 0 10px;
+        letter-spacing: -0.5px;
+      }
+      .hero p.tag {
+        font-size: 18px;
+        color: var(--text-2);
+        max-width: 580px;
+        margin: 0 auto 26px;
+      }
+      .cta {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        background: var(--ember);
+        color: #fff;
+        font-size: 15px;
+        font-weight: 600;
+        padding: 11px 22px;
+        border-radius: 9px;
+      }
+      .cta:hover {
+        text-decoration: none;
+        opacity: 0.92;
+      }
+      .meta {
+        margin-top: 14px;
+      }
+      .meta .mono {
+        font-size: 11.5px;
+      }
+      .meta .sub {
+        display: inline-block;
+        margin-top: 9px;
+        font-size: 12px;
+        color: var(--text-3);
+      }
+
+      .shot {
+        margin: 30px auto 0;
+        max-width: 420px;
+      }
+      .shot img {
+        border-radius: 14px;
+        border: 1px solid var(--border);
+        box-shadow: 0 22px 55px rgba(0, 0, 0, 0.28);
+      }
+
+      .modes {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+        gap: 14px;
+        margin: 44px 0 10px;
+      }
+      .mode {
+        background: #161615;
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 14px;
+        padding: 20px;
+        color: #c9c9c6;
+        box-shadow: 0 16px 40px rgba(0, 0, 0, 0.22);
+      }
+      .mode h3 {
+        color: #f0f0ec;
+        font-size: 16px;
+        margin: 10px 0 4px;
+      }
+      .mode p {
+        margin: 0;
+        font-size: 13.5px;
+      }
+      .mode .file {
+        display: block;
+        margin-top: 12px;
+        color: #8a8a84;
+      }
+      .mode svg {
+        width: 22px;
+        height: 22px;
+        color: var(--ember);
+      }
+
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+        gap: 14px;
+        margin: 26px 0;
+      }
+      .feat {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 18px;
+      }
+      .feat h3 {
+        font-size: 15px;
+        margin: 0 0 6px;
+      }
+      .feat p {
+        font-size: 13.5px;
+        color: var(--text-3);
+        margin: 0;
+      }
+
+      .band {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-left: 3px solid var(--ember);
+        border-radius: 10px;
+        padding: 20px 22px;
+        margin: 26px 0;
+      }
+      .band h2 {
+        font-size: 18px;
+        margin: 0 0 6px;
+      }
+      .band p {
+        margin: 0;
+        color: var(--text-2);
+        font-size: 14px;
+      }
+
+      section {
+        padding: 14px 0;
+      }
+      section > .mono {
+        display: block;
+        margin-bottom: 14px;
+      }
+      ol.install {
+        padding-left: 20px;
+        color: var(--text-2);
+        font-size: 14px;
+      }
+      ol.install li {
+        margin-bottom: 6px;
+      }
+      ol.install b {
+        color: var(--text);
+      }
+
+      footer {
+        border-top: 1px solid var(--border);
+        margin-top: 34px;
+        padding: 24px 0 44px;
+        text-align: center;
+        color: var(--text-3);
+        font-size: 12.5px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header>
+        <span class="brand">
+          <svg viewBox="0 0 56 56" aria-hidden="true">
+            <rect x="3" y="3" width="50" height="50" rx="12" fill="#1F1F1E" />
+            <circle
+              cx="28"
+              cy="28"
+              r="13.5"
+              fill="none"
+              stroke="#E8742E"
+              stroke-width="2.75"
+            />
+            <circle cx="28" cy="28" r="7.5" fill="#E8742E" />
+          </svg>
+          iOS Photo Import
+        </span>
+        <a class="mono" href="https://github.com/jammastergirish/ios-photo-import">GitHub ↗</a>
+      </header>
+
+      <div class="hero">
+        <h1>Just give me the files.</h1>
+        <p class="tag">
+          Plug in your iPhone, or use Wi-Fi, and copy every photo and video to
+          one folder on your Mac, exactly as the phone stores them. Tick
+          <b>Delete</b> and it clears them off the phone afterwards.
+        </p>
+        <a class="cta" href="https://github.com/jammastergirish/ios-photo-import/releases/latest/download/iOSPhotoImport.dmg">Download for macOS</a>
+        <div class="meta">
+          <span class="mono">Free · open source · macOS 26+ · Apple Silicon</span><br />
+          <a class="sub" href="https://github.com/jammastergirish/ios-photo-import/releases">Release notes &amp; source on GitHub ↗</a>
+        </div>
+        <div class="shot">
+          <picture>
+            <source srcset="img/window-dark.png" media="(prefers-color-scheme: dark)" />
+            <img
+              src="img/window-light.png"
+              width="420"
+              alt="iOS Photo Import's window: the connected iPhone, tick-boxes for deleting and for skipping photos already in Lightroom, an import button, thumbnails of five copied photos, and a summary of what was copied"
+            />
+          </picture>
+        </div>
+      </div>
+
+      <div class="modes">
+        <div class="mode">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2.5" width="10" height="19" rx="2.5" /><path d="M11 18.5h2" /></svg>
+          <h3>Copy</h3>
+          <p>Originals, both halves of Live Photos, and edited versions. Nothing is converted or shrunk.</p>
+          <span class="file mono">HEIC · JPEG · DNG · MOV</span>
+        </div>
+        <div class="mode">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.5l5 5L20 6.5" /></svg>
+          <h3>Check</h3>
+          <p>Every file is read back from your Mac’s disk and compared with what the phone sent.</p>
+          <span class="file mono">SHA-256 on every file</span>
+        </div>
+        <div class="mode">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13" /></svg>
+          <h3>Delete</h3>
+          <p>Only if you tick it, and only photos with an identical copy on your Mac at that moment.</p>
+          <span class="file mono">optional · by cable</span>
+        </div>
+      </div>
+
+      <div class="grid">
+        <div class="feat">
+          <h3>One plain folder</h3>
+          <p>No library and no dated subfolders. Files land in <b>~/Pictures/Imported from iOS</b>, or a folder you pick, with their original names and dates.</p>
+        </div>
+        <div class="feat">
+          <h3>Knows your Lightroom</h3>
+          <p>Tick your Lightroom Classic catalogs and it skips photos that are already in them. It only ever reads a catalog.</p>
+        </div>
+        <div class="feat">
+          <h3>No repeats</h3>
+          <p>It remembers what it has imported, even after you move the files somewhere else.</p>
+        </div>
+        <div class="feat">
+          <h3>Never overwrites</h3>
+          <p>If two photos share a name, the second becomes <b>IMG_0001 (2)</b>. An existing file is never replaced.</p>
+        </div>
+        <div class="feat">
+          <h3>Only your library</h3>
+          <p>Recently Deleted, and files that apps like WhatsApp keep out of your library, are left alone.</p>
+        </div>
+        <div class="feat">
+          <h3>Cable or Wi-Fi</h3>
+          <p>Copying works either way. Apple only allows deleting by cable, so the app waits until you plug in.</p>
+        </div>
+      </div>
+
+      <div class="band">
+        <h2>Deleting is permanent</h2>
+        <p>
+          Photos this app deletes don’t go to Recently Deleted. The copies on
+          your Mac may then be your only ones, so back them up. Do your first
+          import with Delete unticked and look through the files.
+        </p>
+      </div>
+
+      <div class="band">
+        <h2>Your photos stay yours</h2>
+        <p>
+          No accounts, no analytics, no servers. Photos go from your phone to
+          your Mac and nowhere else.
+        </p>
+      </div>
+
+      <section id="download">
+        <span class="mono">Get started</span>
+        <ol class="install">
+          <li>Download the <b>.dmg</b> and drag <b>iOSPhotoImport</b> to Applications.</li>
+          <li>Plug in your iPhone, unlock it, and tap <b>Trust</b> if it asks.</li>
+          <li>Press <b>Import all</b>, or <kbd>⌘I</kbd>.</li>
+          <li>
+            To delete from the phone too, tick <b>Delete from iPhone after
+            import</b> first. If your Mac asks for permission, click <b>Allow</b>.
+          </li>
+        </ol>
+        <p style="font-size: 13px; color: var(--text-3)">
+          Requires macOS 26 (Tahoe) or later on Apple Silicon. This is an early
+          version, tested on one iPhone with iOS 27.3.1. iPads and iOS 14 to 26
+          should work but haven’t been tried. With iCloud Photos on, Apple
+          doesn’t allow deleting from a computer, and photos kept only in iCloud
+          can’t be copied. It relies on parts of iOS and macOS that Apple
+          doesn’t document, so an update could break it.
+        </p>
+      </section>
+
+      <footer>
+        © 2027 Girish Gupta ·
+        <a href="https://www.girishgupta.com">www.girishgupta.com</a> · From the
+        maker of <a href="https://onetaptranscribe.com">One Tap Transcribe</a> and
+        <a href="https://intercept.software">Intercept</a><br />
+        Not affiliated with Apple or Adobe.
+      </footer>
+    </div>
+  </body>
+</html>

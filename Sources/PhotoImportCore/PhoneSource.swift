@@ -1,0 +1,100 @@
+import Foundation
+
+/// One file on the phone, as the phone's own file system describes it.
+public struct PhoneFile: Hashable, Sendable {
+    public var path: String          // "DCIM/100APPLE/IMG_0001.HEIC", no leading slash
+    public var size: Int64
+    public var created: Date?
+    public var modified: Date?
+
+    public init(path: String, size: Int64, created: Date?, modified: Date?) {
+        self.path = path
+        self.size = size
+        self.created = created
+        self.modified = modified
+    }
+
+    public var name: String { (path as NSString).lastPathComponent }
+    public var folder: String { (path as NSString).deletingLastPathComponent }
+}
+
+public enum PhoneItem: Sendable {
+    case file(PhoneFile)
+    case folder
+    case other                       // symlinks, sockets: nothing to copy
+}
+
+public enum PhoneError: LocalizedError, Equatable {
+    case notFound(String)
+    case refused(String)             // the phone won't let us look
+    case disconnected
+    case locked
+    case notTrusted
+    case failed(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .notFound(let p): return "\(p) isn't on the phone any more"
+        case .refused(let p): return "the phone refused access to \(p)"
+        case .disconnected: return "The phone disconnected. Everything copied so far is safe; reconnect it and import again to carry on."
+        case .locked: return "The phone is locked. Unlock it and try again."
+        case .notTrusted: return "Unlock the phone, tap Trust when it asks, then try again."
+        case .failed(let m): return m
+        }
+    }
+}
+
+/// Something laid out like an iPhone's media folder. There are two: a real
+/// phone (`AFCPhone`) and a folder on this Mac (`FolderPhone`, for testing).
+/// Read-only on purpose. Deleting goes through `ImageCaptureDeleter`, so that the
+/// phone updates its own photo library.
+public protocol PhoneSource: AnyObject {
+    var id: String { get }
+    var name: String { get }
+    /// Names of the items in a folder. Throws rather than returning a partial list.
+    func list(_ folder: String) throws -> [String]
+    func item(_ path: String) throws -> PhoneItem
+    /// Reads a file from start to end, handing over each piece in order.
+    func read(_ path: String, _ piece: (UnsafeRawBufferPointer) throws -> Void) throws
+    /// False once the connection is gone, so one bad file can be told from a pulled cable.
+    func isConnected() -> Bool
+}
+
+/// A folder on this Mac with the same layout as a phone.
+public final class FolderPhone: PhoneSource {
+    public let id: String
+    public let name: String
+    private let root: URL
+
+    public init(root: URL, id: String = "folder", name: String = "Test iPhone") {
+        self.root = root
+        self.id = id
+        self.name = name
+    }
+
+    public func list(_ folder: String) throws -> [String] {
+        let url = root.appendingPathComponent(folder)
+        guard FileManager.default.fileExists(atPath: url.path) else { throw PhoneError.notFound(folder) }
+        return try FileManager.default.contentsOfDirectory(atPath: url.path)
+    }
+
+    public func item(_ path: String) throws -> PhoneItem {
+        let url = root.appendingPathComponent(path)
+        guard let a = try? FileManager.default.attributesOfItem(atPath: url.path) else { throw PhoneError.notFound(path) }
+        switch a[.type] as? FileAttributeType {
+        case .typeDirectory: return .folder
+        case .typeRegular:
+            return .file(PhoneFile(path: path, size: (a[.size] as? NSNumber)?.int64Value ?? 0,
+                                   created: a[.creationDate] as? Date, modified: a[.modificationDate] as? Date))
+        default: return .other
+        }
+    }
+
+    public func read(_ path: String, _ piece: (UnsafeRawBufferPointer) throws -> Void) throws {
+        let h = try FileHandle(forReadingFrom: root.appendingPathComponent(path))
+        defer { try? h.close() }
+        while let d = try h.read(upToCount: 1 << 20), !d.isEmpty { try d.withUnsafeBytes(piece) }
+    }
+
+    public func isConnected() -> Bool { FileManager.default.fileExists(atPath: root.path) }
+}

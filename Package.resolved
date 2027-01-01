@@ -1,0 +1,15 @@
+{
+  "originHash" : "9f1d7de36419a4d63c26929c56d6937d369608fd2b662d5e09769b439fc8920f",
+  "pins" : [
+    {
+      "identity" : "graphiteember",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/jammastergirish/GraphiteEmber.git",
+      "state" : {
+        "revision" : "60b5fbd3cf3553e55e0053f3503f05d1f345e8e1",
+        "version" : "1.1.0"
+      }
+    }
+  ],
+  "version" : 3
+}

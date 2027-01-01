@@ -1,0 +1,312 @@
+import SwiftUI
+import AppKit
+import GraphiteEmber
+import PhotoImportCore
+
+/// Main window: mono titlebar, the phone, the options, the import banner with
+/// the latest photos, what happened, any files that need attention, footer.
+struct HomeView: View {
+    @EnvironmentObject var state: AppState
+
+    var body: some View {
+        VStack(spacing: 0) {
+            // GraphiteEmber's WindowTitleBar, without its status badge, and with
+            // a small i in iOS, which MonoLabel would capitalise.
+            Text("iOS PHOTO IMPORT")
+                .font(.mono(12, weight: .medium))
+                .tracking(0.8)
+                .foregroundStyle(Theme.textPrimary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 20)
+                .padding(.top, 30)
+                .padding(.bottom, 12)
+            Divider().overlay(Theme.divider)
+            content
+        }
+        .frame(width: 420)
+        .fixedSize(horizontal: false, vertical: true)   // window hugs its content
+        .background(Theme.windowBG)
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            phoneCard
+            optionsCard
+            banner
+            if !state.thumbnails.isEmpty { thumbnailStrip }
+            if case .failed(let message) = state.status { NoticeBanner(message) }
+
+            if state.waitingForCable != nil && state.deleteAfter && !state.isBusy {
+                NoticeBanner("Nothing has been deleted from the \(state.kind) yet. Apple only allows that by cable: plug it in and unlock it, and deleting will start by itself.")
+            }
+            if let r = state.result {
+                resultCard(r)
+                if r.onlyInCloud > 0 { cloudNotice(r.onlyInCloud) }
+                if !r.problems.isEmpty { problemsTable(r.problems) }
+            }
+            footer
+        }
+        .padding(20)
+    }
+
+    // MARK: Phone
+
+    private var phoneCard: some View {
+        HStack(spacing: 10) {
+            Image(systemName: state.phone == nil ? "iphone.slash" : state.kind == "iPad" ? "ipad" : "iphone")
+                .font(.system(size: 17))
+                .foregroundStyle(state.phone == nil ? Theme.textTertiary : Theme.emberText)
+                .frame(width: 20)
+            if state.phones.count > 1 {
+                OptionMenu(options: state.phones.map { .init($0.id, $0.name) },
+                           selection: Binding(get: { state.phone?.id ?? "" }, set: { state.selectedID = $0 }),
+                           disabled: state.isBusy)
+            } else {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(state.phone?.name ?? "No iPhone or iPad found").font(.system(size: 13)).foregroundStyle(Theme.textPrimary)
+                    if state.phone == nil {
+                        Text("Plug it in, unlock it, and tap Trust if it asks.")
+                            .font(.system(size: 11)).foregroundStyle(Theme.textTertiary)
+                    }
+                }
+            }
+            Spacer(minLength: 8)
+            if let p = state.phone {
+                Text(p.byCable ? "Cable" : "Wi-Fi").font(.mono(11)).foregroundStyle(Theme.monoFaint)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(Theme.cardBG, in: RoundedRectangle(cornerRadius: 9))
+        .overlay(RoundedRectangle(cornerRadius: 9).stroke(Theme.fieldBorder, lineWidth: 1))
+    }
+
+    // MARK: Options
+
+    private var optionsCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            option("Delete from \(state.kind) after import", $state.deleteAfter, note: deleteHint)
+            Divider().overlay(Theme.divider)
+            option("Skip photos already in Lightroom", $state.skipLightroom,
+                   note: state.skipLightroom && state.catalogs.isEmpty ? "No Lightroom catalogs found on this Mac." : nil)
+            if state.skipLightroom {
+                ForEach(state.catalogs) { c in
+                    Toggle(isOn: state.usesCatalog(c)) { Text(c.name).lineLimit(1).truncationMode(.middle) }
+                        .toggleStyle(EmberCheckboxStyle(fontSize: 12))
+                        .padding(.leading, 24)
+                        .help((c.url.path as NSString).abbreviatingWithTildeInPath)
+                }
+            }
+        }
+        .disabled(state.isBusy)
+        .opacity(state.isBusy ? 0.55 : 1)
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.cardBG, in: RoundedRectangle(cornerRadius: 9))
+        .overlay(RoundedRectangle(cornerRadius: 9).stroke(Theme.fieldBorder, lineWidth: 1))
+    }
+
+    private func option(_ title: String, _ isOn: Binding<Bool>, note: String?) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Toggle(title, isOn: isOn).toggleStyle(EmberCheckboxStyle())
+            if let note {
+                Text(note).font(.system(size: 11)).foregroundStyle(Theme.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, 24)
+            }
+        }
+    }
+
+    private var deleteHint: String? {
+        guard state.deleteAfter else { return nil }
+        if let p = state.phone, !p.byCable {
+            return "Apple only allows deleting by cable. Photos are copied now, and permanently deleted once you plug the phone in."
+        }
+        return "Permanent: they skip Recently Deleted. Only photos with an identical copy on this Mac are deleted."
+    }
+
+    // MARK: Thumbnails
+
+    private var thumbnailStrip: some View {
+        HStack(spacing: 8) {
+            ForEach(state.thumbnails) { t in
+                Button { NSWorkspace.shared.activateFileViewerSelecting([t.url]) } label: {
+                    Image(nsImage: t.image)
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                        .frame(width: 56, height: 56)
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                        .contentShape(Rectangle())
+                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(Theme.fieldBorder, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .help(t.url.lastPathComponent)
+                .accessibilityLabel(t.url.lastPathComponent)
+            }
+        }
+    }
+
+    // MARK: Banner
+
+    private var banner: some View {
+        HStack(spacing: 16) {
+            ImportButton(importing: state.isBusy, stopping: state.status == .stopping, enabled: state.phone != nil || state.isBusy) {
+                state.toggle()
+            }
+            .keyboardShortcut("i", modifiers: .command)
+
+            VStack(alignment: .leading, spacing: 5) {
+                Text(headline)
+                    .font(.mono(22, weight: .medium))
+                    .foregroundStyle(state.isBusy ? .white : Theme.inverseText)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                if state.isBusy && state.progress.phase == .copying && state.progress.filesTotal > 0 {
+                    EmberBar(fraction: fraction)
+                }
+                Text(detail)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(Theme.overlayDim)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .background(Theme.inversePanelBG, in: RoundedRectangle(cornerRadius: 10))
+        // The whole panel starts an import. Only the round button stops one.
+        .contentShape(Rectangle())
+        .onTapGesture { if !state.isBusy && state.phone != nil { state.toggle() } }
+    }
+
+    private var fraction: Double {
+        let p = state.progress
+        return p.bytesTotal > 0 ? Double(p.bytesDone) / Double(p.bytesTotal) : Double(p.filesDone) / Double(max(1, p.filesTotal))
+    }
+
+    private var headline: String {
+        let p = state.progress
+        guard state.isBusy else {
+            if let r = state.result { return r.copied == 0 && r.complete ? "Up to date" : "\(r.copied.formatted()) copied" }
+            return "Import all"
+        }
+        switch p.phase {
+        case .listing: return p.filesFound == 0 ? "Opening…" : p.filesFound.formatted()
+        case .copying: return "\(p.filesDone.formatted()) / \(p.filesTotal.formatted())"
+        case .deleting: return "Deleting…"
+        }
+    }
+
+    private var detail: String {
+        let p = state.progress
+        guard state.isBusy else {
+            guard let r = state.result else { return "⌘I" }
+            return "\(r.items.formatted()) \(r.items == 1 ? "photo or video" : "photos and videos") in the phone's library"
+        }
+        if state.status == .stopping { return "Stopping…" }
+        switch p.phase {
+        case .listing: return p.filesFound == 0 ? "Unlock the phone if it's locked" : "files found so far"
+        case .deleting: return "Keep the \(state.kind) unlocked"
+        case .copying:
+            guard state.bytesPerSecond > 0, p.bytesTotal > p.bytesDone else { return p.currentName }
+            let left = Double(p.bytesTotal - p.bytesDone) / state.bytesPerSecond
+            return "\(size(p.bytesDone)) of \(size(p.bytesTotal)) · \(size(Int64(state.bytesPerSecond)))/s · \(Format.length(left)) left"
+        }
+    }
+
+    // MARK: Result
+
+    private func resultCard(_ r: ImportResult) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: r.complete ? "checkmark" : "exclamationmark.triangle.fill")
+                    .font(.system(size: 11, weight: .bold))
+                Text(verdict(r)).font(.system(size: 13, weight: .medium))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .foregroundStyle(r.complete ? Theme.successText : Theme.emberText)
+            Divider().overlay(Theme.divider)
+            line("Copied now", r.copied, r.copiedBytes)
+            if r.inFolder > 0 { line("Already in folder", r.inFolder, nil) }
+            if r.inLightroom > 0 { line("Already in Lightroom", r.inLightroom, nil) }
+            if r.moved > 0 { line("Imported earlier, since moved", r.moved, nil) }
+            line("Total on \(state.kind)", r.onPhone, r.onPhoneBytes)
+            if r.deleted > 0 { line("Photos deleted from \(state.kind)", r.deleted, nil) }
+            if !state.askedToDelete && r.items > 0 {
+                Text("Nothing was deleted from the \(state.kind), because Delete wasn't ticked. To delete, tick it and import again.")
+                    .font(.system(size: 11.5)).foregroundStyle(Theme.overlayDim).fixedSize(horizontal: false, vertical: true)
+            }
+            if let note = r.deleteNote {
+                Text(note).font(.system(size: 11.5)).foregroundStyle(Theme.emberText).fixedSize(horizontal: false, vertical: true)
+            }
+            if r.copied == 0 && r.moved > 0 {
+                Button("Copy them again") { state.start(again: true) }
+                    .buttonStyle(EmberLinkButtonStyle())
+                    .help("Copies photos you imported before that are no longer in the import folder")
+            }
+        }
+        .padding(12)
+        .background(Theme.cardBG, in: RoundedRectangle(cornerRadius: 9))
+        .overlay(RoundedRectangle(cornerRadius: 9).stroke(Theme.fieldBorder, lineWidth: 1))
+    }
+
+    private func verdict(_ r: ImportResult) -> String {
+        if r.complete { return "Nothing left to import." }
+        if r.cancelled { return "Stopped. Import again to carry on from here." }
+        return "\(r.problems.count) \(r.problems.count == 1 ? "thing needs" : "things need") attention."
+    }
+
+    private func line(_ label: String, _ count: Int, _ bytes: Int64?) -> some View {
+        HStack {
+            MonoLabel(text: label, size: 10.5, tracking: 0.9)
+            Spacer()
+            Text(count.formatted() + (bytes.map { " · " + size($0) } ?? ""))
+                .font(.mono(11.5)).foregroundStyle(Theme.textSecondary)
+        }
+    }
+
+    private func cloudNotice(_ n: Int) -> some View {
+        NoticeBanner("\(n.formatted()) \(n == 1 ? "photo has" : "photos have") no full-size file on the phone, probably because only iCloud has it. To get \(n == 1 ? "it" : "them"), choose Download and Keep Originals in the phone's Photos settings, wait for it to finish, then import again.")
+    }
+
+    private func problemsTable(_ problems: [ImportProblem]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            MonoLabel(text: "Needs attention", size: 11, tracking: 1.0)
+            TableCard(problems, emptyMessage: "", maxRowsWithoutScroll: 4, scrollHeight: 200) { p in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(p.path).font(.mono(11.5)).foregroundStyle(Theme.textPrimary).lineLimit(1).truncationMode(.middle)
+                    Text(p.reason).font(.system(size: 11)).foregroundStyle(Theme.textTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .textSelection(.enabled)
+            }
+        }
+    }
+
+    // MARK: Footer
+
+    private var footer: some View {
+        HStack(spacing: 8) {
+            Button { state.chooseFolder() } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "folder").font(.system(size: 11))
+                    Text((state.folder.path as NSString).abbreviatingWithTildeInPath).lineLimit(1).truncationMode(.middle)
+                }
+            }
+            .disabled(state.isBusy)
+            .help("Choose where photos are saved")
+            Button("Show") { state.revealFolder() }
+            Spacer()
+            Button("Quit") { NSApp.terminate(nil) }
+        }
+        .buttonStyle(GraphiteButtonStyle())
+    }
+
+    private func size(_ b: Int64) -> String { ByteCountFormatter.string(fromByteCount: b, countStyle: .file) }
+}

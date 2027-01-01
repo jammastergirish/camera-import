@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDisplayName</key>
+	<string>iOS Photo Import</string>
+	<key>CFBundleExecutable</key>
+	<string>iOSPhotoImport</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.photoimport.app</string>
+	<key>CFBundleName</key>
+	<string>iOS Photo Import</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.1.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>26.0</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>© 2027 Girish Gupta · www.girishgupta.com</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>iOS Photo Import uses this to delete photos from your iPhone or iPad when you tick Delete.</string>
+</dict>
+</plist>
