@@ -17,12 +17,12 @@ final class AppState: ObservableObject {
     @Published private(set) var result: ImportResult?
     @Published private(set) var bytesPerSecond: Double = 0
     @Published private(set) var folder: URL
-    /// Set when photos were copied but couldn't be deleted for want of a cable.
-    @Published private(set) var waitingForCable: String?
     @Published private(set) var thumbnails: [Thumbnail] = []
 
-    /// Deleting can't be undone, so this starts off every time the app opens.
-    @Published var deleteAfter = false
+    /// On unless it's been unticked. Only counts by cable: see `willDelete`.
+    @Published var deleteAfter = UserDefaults.standard.object(forKey: "deleteAfter") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(deleteAfter, forKey: "deleteAfter") }
+    }
     @Published private(set) var catalogs: [LightroomCatalog] = []
     @Published var skipLightroom = UserDefaults.standard.bool(forKey: "skipLightroom") {
         didSet { UserDefaults.standard.set(skipLightroom, forKey: "skipLightroom") }
@@ -38,9 +38,8 @@ final class AppState: ObservableObject {
     }
 
     private var importer: Importer?
-    private var deleting = false
-    /// Whether Delete was ticked when the last import started.
-    @Published private(set) var askedToDelete = false
+    /// Why the last import wasn't going to delete anything, if it wasn't.
+    @Published private(set) var notDeleting: String?
     private var startedCopying: Date?
     private var whenStopped: (() -> Void)?
     private var keepAwake: NSObjectProtocol?
@@ -64,6 +63,9 @@ final class AppState: ObservableObject {
     }
 
     var phone: PhoneInfo? { phones.first { $0.id == selectedID } ?? phones.first }
+    var onWiFi: Bool { phone.map { !$0.byCable } ?? false }
+    /// Apple only allows deleting by cable.
+    var willDelete: Bool { deleteAfter && !onWiFi }
     var kind: String { phone?.kind ?? "iPhone" }
     var isBusy: Bool { [.opening, .importing, .stopping].contains(status) }
 
@@ -72,8 +74,6 @@ final class AppState: ObservableObject {
             if !isBusy {
                 let now = await Task.detached(priority: .utility) { AFCPhone.available() }.value
                 if now != phones { phones = now }
-                // Finish what was asked for over Wi-Fi once the cable is in.
-                if let id = waitingForCable, deleteAfter, !isBusy, phone?.id == id, phone?.byCable == true { start() }
             }
             try? await Task.sleep(for: .seconds(2))
         }
@@ -100,15 +100,15 @@ final class AppState: ObservableObject {
         status = .opening
         result = nil
         thumbnails = []
-        waitingForCable = nil
         progress = ImportProgress()
         startedCopying = nil
         bytesPerSecond = 0
         keepAwake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Importing photos")
         let folder = folder, demo = demoFolder, dataFolder = dataFolder
-        nonisolated(unsafe) let deleter: PhotoDeleter? = deleteAfter && phone.byCable && demo == nil ? ImageCaptureDeleter(phone) : nil
-        deleting = deleter != nil
-        askedToDelete = deleteAfter
+        nonisolated(unsafe) let deleter: PhotoDeleter? = willDelete && demo == nil ? ImageCaptureDeleter(phone) : nil
+        notDeleting = willDelete ? nil : onWiFi
+            ? "Nothing was deleted, because the \(kind) is on Wi-Fi. To delete, plug it in and import again."
+            : "Nothing was deleted, because Delete wasn't ticked. To delete, tick it and import again."
         let skipping = skipLightroom ? catalogs.filter { !catalogsOff.contains($0.id) } : []
 
         // The phone calls block, so they get a thread of their own.
@@ -159,7 +159,6 @@ final class AppState: ObservableObject {
         case .success(let r):
             result = r
             status = .finished
-            if deleteAfter && !deleting && !r.cancelled && r.items > 0 { waitingForCable = phone?.id }
         case .failure(let e): status = .failed(e.localizedDescription)
         }
         whenStopped?()

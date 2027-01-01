@@ -36,9 +36,6 @@ struct HomeView: View {
             if !state.thumbnails.isEmpty { thumbnailStrip }
             if case .failed(let message) = state.status { NoticeBanner(message) }
 
-            if state.waitingForCable != nil && state.deleteAfter && !state.isBusy {
-                NoticeBanner("Nothing has been deleted from the \(state.kind) yet. Apple only allows that by cable: plug it in and unlock it, and deleting will start by itself.")
-            }
             if let r = state.result {
                 resultCard(r)
                 if r.onlyInCloud > 0 { cloudNotice(r.onlyInCloud) }
@@ -85,7 +82,10 @@ struct HomeView: View {
 
     private var optionsCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            option("Delete from \(state.kind) after import", $state.deleteAfter, note: deleteHint)
+            option("Delete from \(state.kind) after import",
+                   Binding(get: { state.willDelete }, set: { state.deleteAfter = $0 }), note: deleteHint)
+                .disabled(state.onWiFi)
+                .opacity(state.onWiFi ? 0.55 : 1)
             Divider().overlay(Theme.divider)
             option("Skip photos already in Lightroom", $state.skipLightroom,
                    note: state.skipLightroom && state.catalogs.isEmpty ? "No Lightroom catalogs found on this Mac." : nil)
@@ -118,10 +118,8 @@ struct HomeView: View {
     }
 
     private var deleteHint: String? {
+        if state.onWiFi { return "Apple only allows deleting by cable. Plug the \(state.kind) in to delete." }
         guard state.deleteAfter else { return nil }
-        if let p = state.phone, !p.byCable {
-            return "Apple only allows deleting by cable. Photos are copied now, and permanently deleted once you plug the phone in."
-        }
         return "Permanent: they skip Recently Deleted. Only photos with an identical copy on this Mac are deleted."
     }
 
@@ -235,8 +233,8 @@ struct HomeView: View {
             if r.moved > 0 { line("Imported earlier, since moved", r.moved, nil) }
             line("Total on \(state.kind)", r.onPhone, r.onPhoneBytes)
             if r.deleted > 0 { line("Photos deleted from \(state.kind)", r.deleted, nil) }
-            if !state.askedToDelete && r.items > 0 {
-                Text("Nothing was deleted from the \(state.kind), because Delete wasn't ticked. To delete, tick it and import again.")
+            if let why = state.notDeleting, r.items > 0 {
+                Text(why)
                     .font(.system(size: 11.5)).foregroundStyle(Theme.overlayDim).fixedSize(horizontal: false, vertical: true)
             }
             if let note = r.deleteNote {

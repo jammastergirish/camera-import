@@ -12,8 +12,8 @@ Works by cable or Wi-Fi. Deleting needs a cable.
 ![The window after importing five photos](www/img/window-light.png)
 
 > **Deleting is permanent.** Deleted photos don't go to Recently Deleted. This is
-> an early version, tested on one iPhone, so do your first import with Delete
-> unticked and check the files.
+> an early version, tested on one iPhone, so untick
+> Delete for your first import and check the files.
 
 ## What it copies
 
@@ -50,15 +50,17 @@ original name and exact size. Catalogs are only ever opened read-only.
 
 ## Deleting from the iPhone
 
-The tick-box is off each time the app opens. A photo is deleted only if every
-file it's made of is unchanged on the phone and has an identical copy (same
-SHA-256) on this Mac right then, in the import folder or where Lightroom keeps
-it. Afterwards the app reads the phone's library again to count what has gone.
+**Delete from iPhone after import** is ticked unless you untick it, and the app
+remembers your choice. Over Wi-Fi it's greyed out, and photos are only copied.
 
-Deleting is permanent: the photos do not go to Recently Deleted. It goes through
-Image Capture, so the phone updates its own library. That
-only works by cable, and not while iCloud Photos is on. If the box is ticked and
-the import ran over Wi-Fi, the app waits, and deletes once the phone is plugged in.
+A photo is deleted only if every file it's made of is unchanged on the phone and
+has an identical copy (same SHA-256) on this Mac right then, in the import folder
+or where Lightroom keeps it. Afterwards the app reads the phone's library again to
+count what has gone.
+
+Deleting is permanent: the photos don't go to Recently Deleted. It goes through
+Image Capture, so the phone updates its own library. That only works by cable, and
+not while iCloud Photos is on.
 
 ## Which devices
 
