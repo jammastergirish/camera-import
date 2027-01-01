@@ -72,7 +72,7 @@ public final class Importer: @unchecked Sendable {
     private let deleter: PhotoDeleter?
     private let catalogs: [LightroomCatalog]
     private var lightroom: [String: [URL]] = [:]     // where Lightroom keeps files that match
-    private let staging: URL
+    private var staging: URL
     private let report: @Sendable (ImportProgress) -> Void
     private var progress = ImportProgress()
     private var lastReport = Date.distantPast
@@ -144,6 +144,30 @@ public final class Importer: @unchecked Sendable {
             result.cancelled = true
         }
         return result
+    }
+
+    /// How many files `run` would copy. Changes nothing on disk.
+    public func countNew() throws -> Int {
+        let fm = FileManager.default
+        staging = fm.temporaryDirectory.appendingPathComponent("photo-import-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: staging, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: staging) }
+        let record = try Record(folder: dataRoot, readOnly: true)
+        let new = { (files: [PhoneFile]) in files.filter { self.whereabouts($0, record) == nil } }
+        let missing = new(try findFiles(readDatabase().library).flatMap(\.files))
+        guard !missing.isEmpty else { return 0 }
+        try searchLightroom(missing)
+        return new(missing).count
+    }
+
+    /// Changes whenever the phone's library might have. Cheap to ask for.
+    public static func libraryVersion(_ phone: PhoneSource) throws -> String {
+        try database.dropLast().map { name in
+            do {
+                guard case .file(let f) = try phone.item("PhotoData/" + name) else { return "-" }
+                return "\(f.size) \(f.modified?.timeIntervalSince1970 ?? 0)"
+            } catch PhoneError.notFound { return "-" }
+        }.joined(separator: " ")
     }
 
     private func tell(force: Bool = false) {

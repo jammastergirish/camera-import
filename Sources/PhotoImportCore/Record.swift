@@ -13,30 +13,38 @@ final class Record {
     static let fileName = "Import record.tsv"
     private static let header = "imported_at\tdevice_id\tphone_path\tbytes\tmodified\tsha256\tpath\n"
 
-    private let handle: FileHandle
+    private let handle: FileHandle?           // nil when only reading
     private var exact: [String: Entry] = [:]           // this version of this file
     private var latest: [String: String] = [:]         // phone path → where its last copy went
     private var paths = Set<String>()                  // every copy made
     private var numbers: [String: Set<Int>] = [:]      // "img_0001" → numbers given out
 
-    init(folder: URL) throws {
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    /// With `readOnly`, nothing on disk is created or changed.
+    init(folder: URL, readOnly: Bool = false) throws {
         let url = folder.appendingPathComponent(Self.fileName)
-        if !FileManager.default.fileExists(atPath: url.path) {
-            try Data(Self.header.utf8).write(to: url, options: .withoutOverwriting)
+        var text = ""
+        if readOnly {
+            handle = nil
+            if FileManager.default.fileExists(atPath: url.path) { text = String(decoding: try Data(contentsOf: url), as: UTF8.self) }
+        } else {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            if !FileManager.default.fileExists(atPath: url.path) {
+                try Data(Self.header.utf8).write(to: url, options: .withoutOverwriting)
+            }
+            text = String(decoding: try Data(contentsOf: url), as: UTF8.self)
+            handle = try FileHandle(forUpdating: url)
         }
-        let text = String(decoding: try Data(contentsOf: url), as: UTF8.self)
-        handle = try FileHandle(forUpdating: url)
         for line in text.split(separator: "\n").dropFirst() {
             let f = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
             guard f.count == 7 else { continue }       // a line cut short by a crash
             remember(key: f[1...4].joined(separator: "\t"), device: f[1], phonePath: f[2], Entry(sha256: f[5], path: f[6]))
         }
+        guard let handle else { return }
         try handle.seekToEnd()
         if !text.hasSuffix("\n") { try handle.write(contentsOf: Data("\n".utf8)) }
     }
 
-    deinit { try? handle.close() }
+    deinit { try? handle?.close() }
 
     private func remember(key: String, device: String, phonePath: String, _ e: Entry) {
         exact[key] = e
@@ -64,6 +72,7 @@ final class Record {
     func add(_ file: PhoneFile, device: String, _ e: Entry) throws {
         let key = Self.key(file, device)
         let line = [ISO8601DateFormatter().string(from: Date()), key, e.sha256, e.path].joined(separator: "\t") + "\n"
+        guard let handle else { return }
         try handle.write(contentsOf: Data(line.utf8))
         remember(key: key, device: device, phonePath: file.path, e)
     }

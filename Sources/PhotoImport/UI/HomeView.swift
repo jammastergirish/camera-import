@@ -87,6 +87,8 @@ struct HomeView: View {
                 .disabled(state.onWiFi)
                 .opacity(state.onWiFi ? 0.55 : 1)
             Divider().overlay(Theme.divider)
+            option("Keep copying new photos over Wi-Fi", $state.autoCopy, note: autoCopyHint)
+            Divider().overlay(Theme.divider)
             option("Skip photos already in Lightroom", $state.skipLightroom,
                    note: state.skipLightroom && state.catalogs.isEmpty ? "No Lightroom catalogs found on this Mac." : nil)
             if state.skipLightroom {
@@ -115,6 +117,15 @@ struct HomeView: View {
                     .padding(.leading, 24)
             }
         }
+    }
+
+    private var autoCopyHint: String? {
+        guard state.autoCopy else { return nil }
+        if state.phone == nil { return "Waiting for your iPhone or iPad." }
+        if !state.onWiFi { return "Paused while the \(state.kind) is on a cable." }
+        let last = state.lastChecked.map { " Last checked at \($0.formatted(date: .omitted, time: .shortened))." } ?? ""
+        if state.checkFailed { return "The \(state.kind) isn't answering, probably because it's asleep. Trying again every minute." + last }
+        return "Checks every minute while this app is open. Never deletes." + last
     }
 
     private var deleteHint: String? {

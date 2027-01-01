@@ -30,7 +30,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    /// Closing the window quits, unless the app is there to keep copying.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { state?.autoCopy != true }
 
     /// Quitting mid-import stops after the current piece, so no half-copied file is left behind.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {

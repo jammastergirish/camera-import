@@ -271,6 +271,33 @@ final class FakeDeleter: PhotoDeleter {
         #expect(r.complete); #expect(r.items == 2); #expect(r.onlyInCloud == 1)
     }
 
+    // MARK: Looking for new photos
+
+    @Test func countsNewFilesWithoutTouchingAnything() throws {
+        let f = try Fixture()
+        try f.add(heic, Fixture.random(50)); try f.add("DCIM/100APPLE/IMG_0002.HEIC", Fixture.random(60))
+        try f.writeDatabase()
+        let count = { try Importer(phone: f.phone, folder: f.dest, dataFolder: f.data).countNew() }
+        #expect(try count() == 2)
+        #expect(!FileManager.default.fileExists(atPath: f.dest.path)); #expect(!FileManager.default.fileExists(atPath: f.data.path))
+        #expect(try f.run().copied == 2)
+        let record = try Data(contentsOf: f.data.appendingPathComponent(Record.fileName))
+        #expect(try count() == 0)
+        try FileManager.default.removeItem(at: f.dest.appendingPathComponent("IMG_0001.HEIC"))
+        #expect(try count() == 0, "moving a photo out doesn't bring it back")
+        try f.add("DCIM/100APPLE/IMG_0003.HEIC", Fixture.random(70)); try f.writeDatabase()
+        #expect(try count() == 1)
+        #expect(try Data(contentsOf: f.data.appendingPathComponent(Record.fileName)) == record)
+    }
+
+    @Test func noticesWhenTheLibraryChanges() throws {
+        let f = try Fixture(); try f.add(heic, Fixture.random(50)); try f.writeDatabase()
+        let first = try Importer.libraryVersion(f.phone)
+        #expect(try Importer.libraryVersion(f.phone) == first)
+        try f.add("PhotoData/Photos.sqlite-wal", Fixture.random(40))
+        #expect(try Importer.libraryVersion(f.phone) != first)
+    }
+
     // MARK: Deleting
 
     @Test func recognisesThePhonesIDWithoutItsZeros() {

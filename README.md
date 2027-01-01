@@ -43,6 +43,15 @@ A file isn't copied if the import folder already has one with the same name and
 exact size, whoever put it there. Nor is one in the record that has since moved
 out of the folder. **Copy them again** overrides that second rule.
 
+## Copying new photos as you take them
+
+Tick **Keep copying new photos over Wi-Fi** and the app looks for new photos once a
+minute while it's open, the Mac is awake and the phone is on the same Wi-Fi. It
+only copies, and never deletes. It pauses while the phone is on a cable.
+
+A sleeping phone may not answer. The app then tries again every minute, so photos
+can arrive late. Closing the window leaves it running; choose Quit to stop it.
+
 ## Skipping what's in Lightroom
 
 Tick the catalogs to check. A file is skipped if a catalog has one with the same
@@ -98,6 +107,9 @@ To try it without a phone, use a folder laid out like one, with `DCIM` and
 ```bash
 open -n build/iOSPhotoImport.app --args -demoPhone <folder> -demoDestination <folder>
 ```
+
+Add `-demoWiFi YES` to pretend it's on Wi-Fi, and `-checkEvery 5` to look for new
+photos every 5 seconds.
 
 The look and the build scripts come from
 [GraphiteEmber](https://github.com/jammastergirish/GraphiteEmber).

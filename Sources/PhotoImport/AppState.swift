@@ -25,11 +25,27 @@ final class AppState: ObservableObject {
     }
     @Published private(set) var catalogs: [LightroomCatalog] = []
     @Published var skipLightroom = UserDefaults.standard.bool(forKey: "skipLightroom") {
-        didSet { UserDefaults.standard.set(skipLightroom, forKey: "skipLightroom") }
+        didSet { UserDefaults.standard.set(skipLightroom, forKey: "skipLightroom"); seenLibrary = nil }
     }
     @Published private var catalogsOff = Set(UserDefaults.standard.stringArray(forKey: "catalogsOff") ?? []) {
-        didSet { UserDefaults.standard.set(Array(catalogsOff), forKey: "catalogsOff") }
+        didSet { UserDefaults.standard.set(Array(catalogsOff), forKey: "catalogsOff"); seenLibrary = nil }
     }
+
+    /// Whether to keep copying new photos while the phone is on Wi-Fi.
+    @Published var autoCopy = UserDefaults.standard.bool(forKey: "autoCopy") {
+        didSet {
+            UserDefaults.standard.set(autoCopy, forKey: "autoCopy")
+            autoCopyChanged()
+        }
+    }
+    @Published private(set) var lastChecked: Date?
+    @Published private(set) var checkFailed = false
+    private var catalogsLoaded = false
+    private var nextCheck = Date.distantPast
+    private var seenLibrary: String?             // nothing new in this version of it
+    private var copyingLibrary: String?          // set while an automatic import runs
+    private var isAutomatic = false
+    private var noNap: NSObjectProtocol?
 
     struct Thumbnail: Identifiable {
         let url: URL
@@ -49,17 +65,23 @@ final class AppState: ObservableObject {
         let saved = UserDefaults.standard.string(forKey: "folder").map { URL(fileURLWithPath: $0, isDirectory: true) }
         folder = saved ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Pictures/Imported from iOS", isDirectory: true)
         // Developer check: `open -n iOSPhotoImport.app --args -demoPhone <folder> -demoDestination <folder>`
-        // imports from a folder on this Mac instead of a phone.
+        // imports from a folder on this Mac instead of a phone. `-demoWiFi YES`
+        // pretends it's on Wi-Fi, and `-checkEvery 5` looks for new photos more often.
         if let source = UserDefaults.standard.string(forKey: "demoPhone"),
            let destination = UserDefaults.standard.string(forKey: "demoDestination") {
             demoFolder = URL(fileURLWithPath: source, isDirectory: true)
             folder = URL(fileURLWithPath: destination, isDirectory: true)
-            phones = [PhoneInfo(id: "demo", name: UserDefaults.standard.string(forKey: "demoName") ?? "Test folder, not a phone", byCable: true)]
+            phones = [PhoneInfo(id: "demo", name: UserDefaults.standard.string(forKey: "demoName") ?? "Test folder, not a phone",
+                                 byCable: !UserDefaults.standard.bool(forKey: "demoWiFi"))]
         } else {
             demoFolder = nil
-            Task { await watchForPhones() }
         }
-        Task { catalogs = await Task.detached { LightroomCatalog.find() }.value }
+        Task { await watchForPhones() }
+        autoCopyChanged()
+        Task {
+            catalogs = await Task.detached { LightroomCatalog.find() }.value
+            catalogsLoaded = true
+        }
     }
 
     var phone: PhoneInfo? { phones.first { $0.id == selectedID } ?? phones.first }
@@ -72,11 +94,66 @@ final class AppState: ObservableObject {
     private func watchForPhones() async {
         while !Task.isCancelled {
             if !isBusy {
-                let now = await Task.detached(priority: .utility) { AFCPhone.available() }.value
-                if now != phones { phones = now }
+                if demoFolder == nil {
+                    let now = await Task.detached(priority: .utility) { AFCPhone.available() }.value
+                    if now != phones { phones = now }
+                }
+                if autoCopy && onWiFi && !isBusy && catalogsLoaded && Date() >= nextCheck { await checkForNew() }
             }
             try? await Task.sleep(for: .seconds(2))
         }
+    }
+
+    // MARK: Copying automatically
+
+    private static let checkEvery = UserDefaults.standard.object(forKey: "checkEvery") == nil ? 60 : UserDefaults.standard.double(forKey: "checkEvery")
+
+    private func autoCopyChanged() {
+        seenLibrary = nil
+        nextCheck = .distantPast
+        checkFailed = false
+        // Without this macOS slows the app down when its window is hidden. The
+        // Mac can still go to sleep.
+        if autoCopy && noNap == nil {
+            noNap = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Watching for new photos")
+        } else if !autoCopy, let n = noNap {
+            ProcessInfo.processInfo.endActivity(n)
+            noNap = nil
+        }
+    }
+
+    /// Looks for new photos without showing anything, and imports if there are
+    /// any. The phone often doesn't answer while it's asleep, so failing is
+    /// normal: it just tries again later.
+    private func checkForNew() async {
+        guard let phone else { return }
+        let seen = seenLibrary, demo = demoFolder, folder = folder, dataFolder = dataFolder, skipping = catalogsToSkip
+        let found: (library: String, new: Int)? = await Task.detached(priority: .utility) {
+            try? { () throws -> (String, Int) in
+                let source = try Self.open(phone, demo)
+                let library = try Importer.libraryVersion(source)
+                if library == seen { return (library, 0) }
+                return (library, try Importer(phone: source, folder: folder, dataFolder: dataFolder, skipping: skipping).countNew())
+            }()
+        }.value
+        nextCheck = Date().addingTimeInterval(Self.checkEvery)
+        checkFailed = found == nil
+        guard let found else { return }
+        lastChecked = Date()
+        // Things may have changed while it was looking.
+        guard autoCopy, onWiFi, !isBusy, self.phone?.id == phone.id, self.folder == folder else { return }
+        if found.new == 0 { seenLibrary = found.library } else {
+            copyingLibrary = found.library
+            start(automatic: true)
+        }
+    }
+
+    private nonisolated static func open(_ phone: PhoneInfo, _ demo: URL?) throws -> PhoneSource {
+        try demo.map { FolderPhone(root: $0, name: phone.name) } ?? AFCPhone(phone)
+    }
+
+    private var catalogsToSkip: [LightroomCatalog] {
+        skipLightroom ? catalogs.filter { !catalogsOff.contains($0.id) } : []
     }
 
     func usesCatalog(_ c: LightroomCatalog) -> Binding<Bool> {
@@ -95,8 +172,10 @@ final class AppState: ObservableObject {
 
     func toggle() { isBusy ? stop() : start() }
 
-    func start(again: Bool = false) {
+    /// An automatic import only ever copies.
+    func start(again: Bool = false, automatic: Bool = false) {
         guard !isBusy, let phone else { return }
+        isAutomatic = automatic
         status = .opening
         result = nil
         thumbnails = []
@@ -105,16 +184,16 @@ final class AppState: ObservableObject {
         bytesPerSecond = 0
         keepAwake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Importing photos")
         let folder = folder, demo = demoFolder, dataFolder = dataFolder
-        nonisolated(unsafe) let deleter: PhotoDeleter? = willDelete && demo == nil ? ImageCaptureDeleter(phone) : nil
-        notDeleting = willDelete ? nil : onWiFi
+        nonisolated(unsafe) let deleter: PhotoDeleter? = willDelete && !automatic && demo == nil ? ImageCaptureDeleter(phone) : nil
+        notDeleting = willDelete || automatic ? nil : onWiFi
             ? "Nothing was deleted, because the \(kind) is on Wi-Fi. To delete, plug it in and import again."
             : "Nothing was deleted, because Delete wasn't ticked. To delete, tick it and import again."
-        let skipping = skipLightroom ? catalogs.filter { !catalogsOff.contains($0.id) } : []
+        let skipping = catalogsToSkip
 
         // The phone calls block, so they get a thread of their own.
         let thread = Thread { [weak self] in
             let outcome: Result<ImportResult, Error> = Result {
-                let source: PhoneSource = try demo.map { FolderPhone(root: $0, name: phone.name) } ?? AFCPhone(phone)
+                let source = try Self.open(phone, demo)
                 let importer = Importer(phone: source, folder: folder, dataFolder: dataFolder, again: again,
                                         deleter: deleter, skipping: skipping) { p in
                     DispatchQueue.main.async { self?.update(p) }
@@ -159,8 +238,12 @@ final class AppState: ObservableObject {
         case .success(let r):
             result = r
             status = .finished
-        case .failure(let e): status = .failed(e.localizedDescription)
+            // After Stop, wait for another new photo before starting again.
+            if isAutomatic && (r.complete || r.cancelled) { seenLibrary = copyingLibrary }
+        case .failure(let e):
+            if isAutomatic { status = .idle; checkFailed = true } else { status = .failed(e.localizedDescription) }
         }
+        nextCheck = Date().addingTimeInterval(Self.checkEvery)
         whenStopped?()
         whenStopped = nil
     }
@@ -202,6 +285,7 @@ final class AppState: ObservableObject {
         p.prompt = "Import here"
         guard p.runModal() == .OK, let u = p.url else { return }
         folder = u
+        autoCopyChanged()
         if demoFolder == nil { UserDefaults.standard.set(u.path, forKey: "folder") }
     }
 
