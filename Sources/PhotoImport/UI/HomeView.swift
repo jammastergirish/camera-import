@@ -7,6 +7,8 @@ import PhotoImportCore
 /// the latest photos, what happened, any files that need attention, footer.
 struct HomeView: View {
     @EnvironmentObject var state: AppState
+    @State private var user = ""
+    @State private var password = ""
 
     var body: some View {
         VStack(spacing: 0) {
@@ -54,7 +56,7 @@ struct HomeView: View {
                 HStack(spacing: 10) {
                     icon("iphone.slash", dim: true)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("No phone, iPad or camera card found").font(.system(size: 13)).foregroundStyle(Theme.textPrimary)
+                        Text("No phone, iPad or camera found").font(.system(size: 13)).foregroundStyle(Theme.textPrimary)
                         Text("Plug a phone in, unlock it, and tap Trust if it asks. Or put a card in a reader.")
                             .font(.system(size: 11)).foregroundStyle(Theme.textTertiary).fixedSize(horizontal: false, vertical: true)
                     }
@@ -65,7 +67,8 @@ struct HomeView: View {
                 if i > 0 { Divider().overlay(Theme.divider) }
                 deviceRow(p)
                 ForEach(p.cards) { cardRow($0, in: p) }
-                if !p.cards.isEmpty { Spacer().frame(height: 8) }
+                if p.needsPassword { loginRow(p) } else if p.isCamera && p.cards.isEmpty { note("Waiting for it to list its cards…") }
+                if p.isCamera { Spacer().frame(height: 8) }
             }
         }
         .padding(.horizontal, 12)
@@ -89,7 +92,7 @@ struct HomeView: View {
                 Text(p.name).font(.system(size: 13, weight: several && chosen ? .semibold : .regular))
                     .foregroundStyle(chosen ? Theme.textPrimary : Theme.textSecondary).lineLimit(1)
                 Spacer(minLength: 8)
-                Text(p.isCamera ? "Card reader" : p.byCable ? "Cable" : "Wi-Fi").font(.mono(11)).foregroundStyle(Theme.monoFaint)
+                Text(!p.byCable ? "Wi-Fi" : p.isCamera ? "Card reader" : "Cable").font(.mono(11)).foregroundStyle(Theme.monoFaint)
                 if several {
                     Image(systemName: chosen ? "largecircle.fill.circle" : "circle").font(.system(size: 13))
                         .foregroundStyle(chosen ? Theme.ember : Theme.textTertiary)
@@ -100,6 +103,33 @@ struct HomeView: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text).font(.system(size: 11)).foregroundStyle(Theme.textTertiary)
+            .fixedSize(horizontal: false, vertical: true).padding(.leading, 32)
+    }
+
+    /// The user name and password set in the camera's Camera Control API menu.
+    private func loginRow(_ p: PhoneInfo) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                TextField("User name", text: $user)
+                SecureField("Password", text: $password).onSubmit { logIn(p) }
+                Button("Connect") { logIn(p) }.buttonStyle(EmberLinkButtonStyle())
+                    .disabled(user.isEmpty || password.isEmpty || state.loggingIn)
+            }
+            .textFieldStyle(.roundedBorder)
+            .font(.system(size: 12))
+            .padding(.leading, 32)
+            note(state.loggingIn ? "Connecting…" : state.loginFailed ? "The camera didn't accept that."
+                 : "These are set in the camera, and kept in this Mac's keychain.")
+        }
+    }
+
+    private func logIn(_ p: PhoneInfo) {
+        state.logIn(p, user: user, password: password)
+        password = ""
     }
 
     private func cardRow(_ c: CardInfo, in p: PhoneInfo) -> some View {
@@ -113,7 +143,8 @@ struct HomeView: View {
                 }
             }
             Spacer(minLength: 8)
-            Text("\(c.photos.formatted()) \(c.photos == 1 ? "photo" : "photos")").font(.mono(11)).foregroundStyle(Theme.monoFaint)
+            // Over Wi-Fi the camera counts files, so a RAW and its JPEG are two.
+            Text("\(c.photos.formatted()) \(c.root.isFileURL ? "photo" : "file")\(c.photos == 1 ? "" : "s")").font(.mono(11)).foregroundStyle(Theme.monoFaint)
         }
         .padding(.leading, 32)
         .padding(.vertical, 4)
@@ -164,12 +195,14 @@ struct HomeView: View {
     private var autoCopyHint: String? {
         guard state.autoCopy else { return nil }
         if state.phone == nil { return "Waiting for your iPhone or iPad." }
-        if !state.onWiFi { return "Paused while the \(state.kind) is on a cable." }
-        return state.phones.count > 1 ? "Checks each phone on Wi-Fi every minute while this app is open. Never deletes."
+        if state.phone?.isCamera == true && !state.isWatching && state.onWiFi { return "For this camera, starts after you've imported from it once." }
+        if !state.onWiFi { return "Paused while the \(state.kind) is \(state.phone?.isCamera == true ? "in a card reader" : "on a cable")." }
+        return state.phones.count > 1 ? "Checks each device on Wi-Fi every minute while this app is open. Never deletes."
             : "Checks every minute while this app is open. Never deletes."
     }
 
     private var deleteHint: String? {
+        if state.onWiFi && state.phone?.isCamera == true { return "To delete, put the card in a reader." }
         if state.onWiFi { return "Apple only allows deleting by cable. Plug the \(state.kind) in to delete." }
         guard state.deleteAfter else { return nil }
         if state.phone?.isCamera == true {

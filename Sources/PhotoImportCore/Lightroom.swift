@@ -31,6 +31,12 @@ public struct LightroomCatalog: Identifiable, Hashable, Sendable {
     /// keeps each. Lightroom notes every file's original name and exact size
     /// when it's imported, as "capture time:name:size".
     func files(matching wanted: Set<String>) throws -> [String: [URL]] {
+        // With Lightroom closed, SQLite can't open its catalog read-only unless told
+        // that nothing is writing to it. That's checked again at the end.
+        let isOpen = { FileManager.default.fileExists(atPath: url.path + "-wal") }
+        let changed = { try? FileManager.default.attributesOfItem(atPath: url.path)[.modificationDate] as? Date }
+        let closed = !isOpen(), before = changed()
+        let address = closed ? url.absoluteString + "?immutable=1" : url.absoluteString
         var db: OpaquePointer?
         defer { sqlite3_close(db) }
         let sql = """
@@ -40,7 +46,7 @@ public struct LightroomCatalog: Identifiable, Hashable, Sendable {
         """
         var st: OpaquePointer?
         defer { sqlite3_finalize(st) }
-        guard sqlite3_open_v2(url.path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK,
+        guard sqlite3_open_v2(address, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, nil) == SQLITE_OK,
               sqlite3_busy_timeout(db, 5000) == SQLITE_OK,
               sqlite3_prepare_v2(db, sql, -1, &st, nil) == SQLITE_OK else {
             throw PhoneError.failed("this Lightroom catalog couldn't be read (\(String(cString: sqlite3_errmsg(db)))), so it wasn't used to skip photos")
@@ -48,7 +54,12 @@ public struct LightroomCatalog: Identifiable, Hashable, Sendable {
         var found: [String: [URL]] = [:]
         while true {
             let step = sqlite3_step(st)
-            if step == SQLITE_DONE { return found }
+            if step == SQLITE_DONE {
+                guard !closed || (!isOpen() && changed() == before) else {
+                    throw PhoneError.failed("Lightroom changed this catalog while it was being read, so it wasn't used to skip photos")
+                }
+                return found
+            }
             guard step == SQLITE_ROW else {
                 throw PhoneError.failed("this Lightroom catalog couldn't be read to the end, so it wasn't used to skip photos")
             }

@@ -106,12 +106,27 @@ public enum Cameras {
         group(folders.compactMap { look($0.0, id: $0.0.path, volume: $0.0.lastPathComponent, type: $0.1) })
     }
 
+    /// The same camera has the same ID in a reader and over Wi-Fi.
+    static func id(model: String, serial: String) -> String {
+        let s = serial.drop { $0 == "0" }
+        return idPrefix + model + (s.isEmpty ? "" : ":" + s)
+    }
+
+    /// A card in a reader beats Wi-Fi, being far faster.
+    public static func merge(_ reader: [PhoneInfo], _ wifi: [PhoneInfo]) -> [PhoneInfo] {
+        reader + wifi.filter { w in !reader.contains { $0.id == w.id } }
+    }
+
+    public static func source(_ card: CardInfo, in camera: PhoneInfo, fresh: Bool = true) throws -> PhoneSource {
+        card.root.isFileURL ? CardSource(card, camera: camera) : try CanonWiFi.shared.source(card, in: camera, fresh: fresh)
+    }
+
     struct Look { var card: CardInfo; var model: String; var serial: String }
     private static let lock = NSLock()
     nonisolated(unsafe) private static var looks: [String: Look] = [:]
 
     static func group(_ looks: [Look]) -> [PhoneInfo] {
-        Dictionary(grouping: looks) { idPrefix + $0.model + ($0.serial.isEmpty ? "" : ":" + $0.serial) }.map { id, l in
+        Dictionary(grouping: looks) { Self.id(model: $0.model, serial: $0.serial) }.map { id, l in
             var p = PhoneInfo(id: id, name: l[0].model, kind: "camera", byCable: true)
             p.cards = l.map(\.card).sorted { ($0.type ?? "~", $0.volume) < ($1.type ?? "~", $1.volume) }
             return p
@@ -145,7 +160,6 @@ public enum Cameras {
             serial = ((p[kCGImagePropertyExifDictionary] as? [CFString: Any])?[kCGImagePropertyExifBodySerialNumber] as? String ?? "")
                 .trimmingCharacters(in: .whitespaces)
         }
-        serial = String(serial.drop { $0 == "0" })
         return Look(card: CardInfo(id: id, root: root, volume: volume, type: type, photos: stems),
                     model: model.isEmpty ? "Camera" : model, serial: serial)
     }

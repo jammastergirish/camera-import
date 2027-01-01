@@ -1,8 +1,5 @@
 # Setting up a Canon camera for Wi-Fi
 
-> **Photo Import can't copy from a camera over Wi-Fi yet.** This is the setup it
-> will need. For now, put the camera's card in a reader.
-
 Canon cameras can share their cards over Wi-Fi through something Canon calls the
 Camera Control API (CCAPI). On most models it's switched off until you activate it
 with a tool from Canon. You do this once for each camera.
@@ -54,13 +51,26 @@ If there's still nothing, turn off the camera's network setting while you use US
    anyone on your Wi-Fi can see and delete what's on the cards. The connection isn't
    encrypted, so only use it on a network you trust.
 
+## 4. Open Photo Import
+
+Leave the camera on its connected screen. It should appear in the list within about 15
+seconds. If macOS asks whether Photo Import may find devices on your local network,
+click **Allow**. If you set a user name and password, type them in under the camera; the
+app keeps them in your Mac's keychain.
+
 After you turn the camera off and on, choose **Connect** in the same menu. The R3 we
 tried didn't reconnect by itself.
 
 ## What to expect
 
-The R3 sent a 34 MB RAW file in about 50 seconds (0.7 MB/s). A card reader is far
-faster.
+It's slow. The R3 sent a 34 MB RAW file in about 50 seconds (0.7 MB/s) at best, and a
+29 MB one in about 6 minutes on a poor signal. Keep the camera near the router, or use a
+card reader, which is far faster.
+
+Photo Import only ever reads from a camera over Wi-Fi. To delete, put the card in a
+reader.
+
+If the camera stops answering, turn it off and on, then choose **Connect** again.
 
 For developers: the R3 sends the wrong bytes when asked for part of a file with a
 `Range` header, although it replies `206` with the right `Content-Range`. Ask for whole

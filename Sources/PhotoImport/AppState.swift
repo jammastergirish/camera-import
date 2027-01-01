@@ -90,11 +90,18 @@ final class AppState: ObservableObject {
     private var startedCopying: Date?
     private var whenStopped: (() -> Void)?
     private var keepAwake: NSObjectProtocol?
+    private var demoPhones: [PhoneInfo] = []
     private let demoFolders: [String: URL]       // by phone ID; empty when it's for real
 
     init() {
         let saved = AppState.store.string(forKey: "folder").map { URL(fileURLWithPath: $0, isDirectory: true) }
-        folder = saved ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Pictures/Imported from iOS", isDirectory: true)
+        let pictures = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Pictures", isDirectory: true)
+        let now = pictures.appendingPathComponent("Imported", isDirectory: true)
+        // Its name before the app could import from cameras. Lightroom may be
+        // using the photos in it, so it's left for its owner to rename.
+        let before = pictures.appendingPathComponent("Imported from iOS", isDirectory: true)
+        let exists = { (u: URL) in FileManager.default.fileExists(atPath: u.path) }
+        folder = saved ?? (exists(before) && !exists(now) ? before : now)
         // Developer check: `open -n PhotoImport.app --args -demoPhone <folder> -demoDestination <folder>`
         // imports from a folder on this Mac instead of a phone. `-demoWiFi YES`
         // pretends it's on Wi-Fi, and `-checkEvery 5` looks for new photos more often.
@@ -116,12 +123,16 @@ final class AppState: ObservableObject {
             }
             found += Cameras.from(folders: cards)
             demoFolders = folders
-            phones = found
+            demoPhones = found
+            // `-demoCanon http://127.0.0.1:8080/ccapi` is a pretend camera on Wi-Fi.
+            if let u = AppState.store.string(forKey: "demoCanon").flatMap(URL.init(string:)) { CanonWiFi.shared.add(u) }
+            phones = found + CanonWiFi.shared.available()
             noteMainPhone()
         } else {
             demoFolders = [:]
         }
         Task { await watchForPhones() }
+        if demoFolders.isEmpty { Task { await searchForCameras() } }
         autoCopyChanged()
         Task {
             catalogs = await Task.detached { LightroomCatalog.find() }.value
@@ -142,7 +153,15 @@ final class AppState: ObservableObject {
     /// Apple only allows deleting by cable.
     var willDelete: Bool { deleteAfter && !onWiFi }
     /// Copying new photos by itself, so there's nothing to start by hand.
-    var isWatching: Bool { autoCopy && onWiFi }
+    var isWatching: Bool { phone.map(copiesByItself) ?? false }
+    /// Cameras aren't paired like phones are, so one has to be imported from by
+    /// hand before it's trusted.
+    private func copiesByItself(_ p: PhoneInfo) -> Bool {
+        autoCopy && !p.byCable && (!p.isCamera || knownCameras.contains(p.id) && p.cards.contains { isOn($0, in: p) })
+    }
+    @Published private var knownCameras = Set(AppState.store.stringArray(forKey: "knownCameras") ?? []) {
+        didSet { AppState.store.set(Array(knownCameras), forKey: "knownCameras") }
+    }
     var kind: String { phone?.kind ?? "iPhone" }
     var isBusy: Bool { [.opening, .importing, .stopping].contains(status) }
 
@@ -176,6 +195,7 @@ final class AppState: ObservableObject {
         Binding(get: { self.isOn(c, in: camera) }, set: { on in
             guard let type = self.type(of: c) else { return }
             self.cardChoices[camera.id + "/" + type] = on
+            self.watches[camera.id] = nil       // look at the newly ticked card
         })
     }
     /// Whether there's anything to import from.
@@ -191,15 +211,48 @@ final class AppState: ObservableObject {
     private func watchForPhones() async {
         while !Task.isCancelled {
             if !isBusy {
-                if demoFolders.isEmpty {
-                    let now = await Task.detached(priority: .utility) { AFCPhone.available() + Cameras.available() }.value
-                    if now != phones && !isBusy { phones = now; noteMainPhone() }
-                }
-                for p in phones where autoCopy && catalogsLoaded && !p.byCable && !isBusy && Date() >= watches[p.id, default: Watch()].next {
+                await lookForDevices()
+                for p in phones where copiesByItself(p) && catalogsLoaded && !isBusy && Date() >= watches[p.id, default: Watch()].next {
                     await checkForNew(p)
                 }
             }
             try? await Task.sleep(for: .seconds(2))
+        }
+    }
+
+    private func lookForDevices() async {
+        let demo = demoFolders.isEmpty ? nil : demoPhones
+        let now = await Task.detached(priority: .utility) {
+            Cameras.merge(demo ?? AFCPhone.available() + Cameras.available(), CanonWiFi.shared.available())
+        }.value
+        if now != phones && !isBusy { phones = now; noteMainPhone() }
+    }
+
+    private func searchForCameras() async {
+        CanonWiFi.shared.addresses = AppState.store.stringArray(forKey: "cameraAddresses") ?? []
+        while !Task.isCancelled {
+            if !isBusy {
+                await Task.detached(priority: .utility) { CanonWiFi.shared.search() }.value
+                AppState.store.set(CanonWiFi.shared.addresses, forKey: "cameraAddresses")
+            }
+            try? await Task.sleep(for: .seconds(5))
+        }
+    }
+
+    @Published private(set) var loggingIn = false
+    @Published private(set) var loginFailed = false
+
+    func logIn(_ p: PhoneInfo, user: String, password: String) {
+        guard let uuid = p.canon, !loggingIn else { return }
+        loggingIn = true
+        loginFailed = false
+        Task {
+            await Task.detached { CanonWiFi.shared.setLogin(uuid, user: user, password: password) }.value
+            await lookForDevices()
+            loggingIn = false
+            let after = phones.first { $0.canon == uuid }
+            loginFailed = after?.needsPassword ?? true
+            if !loginFailed { selectedID = after?.id }
         }
     }
 
@@ -231,14 +284,16 @@ final class AppState: ObservableObject {
         checkingID = phone.id
         defer { checkingID = nil }
         let seen = watches[phone.id]?.seenLibrary, demo = demoFolders[phone.id], dataFolder = dataFolder, skipping = catalogsToSkip
-        let target = folder(for: phone)
+        let target = folder(for: phone), cards = phone.cards.filter { isOn($0, in: phone) }
         let found: (library: String, new: Int)? = await Task.detached(priority: .utility) {
             try? { () throws -> (String, Int) in
                 guard let target else { throw PhoneError.disconnected }
-                let source = try Self.open(phone, demo)
-                let library = try Importer.libraryVersion(source)
+                let sources = try phone.isCamera ? cards.map { try Cameras.source($0, in: phone, fresh: false) } : [Self.open(phone, demo)]
+                let library = try sources.map(Importer.libraryVersion).joined(separator: " ")
                 if library == seen { return (library, 0) }
-                return (library, try Importer(phone: source, folder: target, dataFolder: dataFolder, skipping: skipping).countNew())
+                return (library, try sources.reduce(0) { n, source in
+                    try n + Importer(phone: source, folder: target, dataFolder: dataFolder, skipping: skipping).countNew()
+                })
             }()
         }.value
         var w = watches[phone.id] ?? Watch()
@@ -297,6 +352,7 @@ final class AppState: ObservableObject {
             return
         }
         active = phone
+        if phone.isCamera && !automatic && !phone.byCable { knownCameras.insert(phone.id) }
         isAutomatic = automatic
         status = .opening
         result = nil
@@ -311,7 +367,7 @@ final class AppState: ObservableObject {
         let deleting = willDelete && !automatic
         nonisolated(unsafe) let deleter: PhotoDeleter? = deleting && demo == nil && !phone.isCamera ? ImageCaptureDeleter(phone) : nil
         notDeleting = willDelete || automatic ? nil : onWiFi
-            ? "Nothing was deleted, because the \(kind) is on Wi-Fi. To delete, plug it in and import again."
+            ? phone.isCamera ? nil : "Nothing was deleted, because the \(kind) is on Wi-Fi. To delete, plug it in and import again."
             : "Nothing was deleted, because Delete wasn't ticked. To delete, tick it and import again."
         let skipping = catalogsToSkip
 
@@ -319,7 +375,7 @@ final class AppState: ObservableObject {
         let thread = Thread { [weak self] in
             let outcome: Result<ImportResult, Error> = Result {
                 let sources: [(PhoneSource, PhotoDeleter?)] = try phone.isCamera
-                    ? cards.map { (CardSource($0, camera: phone), deleting ? CardDeleter($0) : nil) }
+                    ? cards.map { (try Cameras.source($0, in: phone), deleting && $0.root.isFileURL ? CardDeleter($0) : nil) }
                     : [(Self.open(phone, demo), deleter)]
                 var total = ImportResult()
                 for (source, deleter) in sources where !total.cancelled {

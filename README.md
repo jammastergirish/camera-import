@@ -5,7 +5,7 @@ to one folder, exactly as they're stored, checks each copy, and can then delete 
 from the phone or card. It doesn't use Photos or iCloud.
 
 Phones work by cable or Wi-Fi, but deleting needs a cable. Cameras work through a card
-reader.
+reader, and Canon cameras over Wi-Fi too, but deleting needs the card in a reader.
 
 **[Download for macOS](https://github.com/jammastergirish/ios-photo-import/releases/latest)**
 (macOS 26 or later, Apple Silicon)
@@ -75,8 +75,12 @@ The app takes the camera's name from the photos.
   right then, has the same SHA-256 as the copy on this Mac. Photos protected in the
   camera stay on the card.
 
-Only tried with sample cards so far. Canon cameras over Wi-Fi are next:
-[how to set one up](docs/canon-wifi.md).
+**Canon cameras over Wi-Fi** need [setting up once](docs/canon-wifi.md), and are much
+slower than a card reader. A photo copied over Wi-Fi isn't copied again from the card.
+"Keep copying new photos over Wi-Fi" starts for a camera after you've imported from it
+once by hand.
+
+Tried with an EOS R3 over Wi-Fi. Card readers have only been tried with sample cards.
 
 ## More than one phone
 
@@ -145,7 +149,8 @@ open -n build/PhotoImport.app --args -demoPhone <folder> -demoDestination <folde
 ```
 
 Add `-demoCard <folder>` and `-demoCard2 <folder>` for a camera with a CFexpress and an SD
-card, each folder with a `DCIM` inside. Add `-demoWiFi YES` to pretend it's on Wi-Fi, and `-checkEvery 5` to look for new
+card, each folder with a `DCIM` inside. Add `-demoCanon <address>` for a
+pretend Canon camera on Wi-Fi. Add `-demoWiFi YES` to pretend it's on Wi-Fi, and `-checkEvery 5` to look for new
 photos every 5 seconds. `-demoPhone2`, `-demoName2` and `-demo2WiFi` add another phone.
 
 The look and the build scripts come from

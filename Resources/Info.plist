@@ -22,6 +22,13 @@
 	<string>26.0</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>© 2027 Girish Gupta · www.girishgupta.com</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Photo Import uses this to find your camera on Wi-Fi and copy photos from it.</string>
 	<key>NSRemovableVolumesUsageDescription</key>
 	<string>Photo Import uses this to read your camera's cards, and to delete photos when you tick Delete.</string>
 </dict>

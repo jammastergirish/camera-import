@@ -175,7 +175,8 @@ public final class Importer: @unchecked Sendable {
 
     /// Changes whenever the phone's library might have. Cheap to ask for.
     public static func libraryVersion(_ phone: PhoneSource) throws -> String {
-        try database.dropLast().map { name in
+        if let v = try phone.version() { return v }
+        return try database.dropLast().map { name in
             do {
                 guard case .file(let f) = try phone.item("PhotoData/" + name) else { return "-" }
                 return "\(f.size) \(f.modified?.timeIntervalSince1970 ?? 0)"
@@ -329,8 +330,10 @@ public final class Importer: @unchecked Sendable {
         do {
             defer { try? out.close() }
             _ = fcntl(out.fileDescriptor, F_NOCACHE, 1)
+            // A big video is worth interrupting all the same.
+            let finish = phone.finishesFiles && before.size < 200_000_000
             try phone.read(path) { piece in
-                try checkCancelled()
+                if !finish { try checkCancelled() }
                 hash.update(bufferPointer: piece)
                 try out.write(contentsOf: piece)
                 got += Int64(piece.count)

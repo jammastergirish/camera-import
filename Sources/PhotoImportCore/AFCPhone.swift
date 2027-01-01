@@ -8,6 +8,9 @@ public struct PhoneInfo: Identifiable, Hashable, Sendable {
     public let byCable: Bool
     /// For a camera, its cards. Empty for a phone.
     public var cards: [CardInfo] = []
+    /// For a camera on Wi-Fi: which one, and whether it wants a password.
+    public var canon: String?
+    public var needsPassword = false
     public var isCamera: Bool { id.hasPrefix(Cameras.idPrefix) }
     public let nameKnown: Bool       // false if it hasn't said what it's called yet
 

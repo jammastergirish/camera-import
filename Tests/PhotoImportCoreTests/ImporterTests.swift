@@ -300,6 +300,34 @@ final class FakeDeleter: PhotoDeleter {
         #expect(r.complete); #expect(r.items == 2); #expect(r.onlyInCloud == 1)
     }
 
+    @Test func readsALightroomCatalogWhileLightroomIsClosed() throws {
+        let f = try Fixture(), u = f.dir.appendingPathComponent("My Catalog #1?.lrcat")
+        var db: OpaquePointer?
+        #expect(sqlite3_open(u.path, &db) == SQLITE_OK)
+        #expect(sqlite3_exec(db, """
+        PRAGMA journal_mode=WAL; CREATE TABLE AgLibraryRootFolder (id_local INTEGER, absolutePath TEXT); CREATE TABLE AgLibraryFolder (id_local INTEGER, rootFolder INTEGER, pathFromRoot TEXT);
+        CREATE TABLE AgLibraryFile (importHash TEXT, folder INTEGER, idx_filename TEXT); INSERT INTO AgLibraryRootFolder VALUES (1,'/a/'); INSERT INTO AgLibraryFolder VALUES (1,1,'');
+        INSERT INTO AgLibraryFile VALUES ('1.5:A.JPG:7',1,'A.JPG');
+        """, nil, nil, nil) == SQLITE_OK)
+        let wanted = Set([LightroomCatalog.key("A.JPG", 7)]), c = LightroomCatalog(url: u)
+        #expect(try c.files(matching: wanted).count == 1, "while it's open")
+        sqlite3_exec(db, "PRAGMA wal_checkpoint(TRUNCATE)", nil, nil, nil)
+        sqlite3_close(db)
+        // Lightroom removes these when it quits. The Mac's own SQLite keeps them.
+        for end in ["-wal", "-shm"] { try? FileManager.default.removeItem(atPath: u.path + end) }
+        #expect(try c.files(matching: wanted).count == 1, "while it's closed")
+        #expect(!FileManager.default.fileExists(atPath: u.path + "-shm"), "nothing left beside the catalog")
+    }
+
+    @Test func findsPhotosAfterTheFolderIsRenamed() throws {
+        let f = try Fixture(), old = f.dir.appendingPathComponent("Pictures/Imported from iOS/P"), new = f.dir.appendingPathComponent("Pictures/Imported/P")
+        try FileManager.default.createDirectory(at: new, withIntermediateDirectories: true)
+        let path = old.appendingPathComponent("1.JPG").path
+        #expect(Record.current(path) == path)
+        try Data("x".utf8).write(to: new.appendingPathComponent("1.JPG"))
+        #expect(Record.current(path) == new.appendingPathComponent("1.JPG").path)
+    }
+
     // MARK: Camera cards
 
     /// A card with real JPEGs on it that say they're from an EOS R3.

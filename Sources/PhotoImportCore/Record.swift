@@ -37,7 +37,7 @@ final class Record {
         for line in text.split(separator: "\n").dropFirst() {
             let f = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
             guard f.count == 7 else { continue }       // a line cut short by a crash
-            remember(key: f[1...4].joined(separator: "\t"), device: f[1], phonePath: f[2], Entry(sha256: f[5], path: f[6]))
+            remember(key: f[1...4].joined(separator: "\t"), device: f[1], phonePath: f[2], Entry(sha256: f[5], path: Self.current(f[6])))
         }
         guard let handle else { return }
         try handle.seekToEnd()
@@ -45,6 +45,15 @@ final class Record {
     }
 
     deinit { try? handle?.close() }
+
+    /// The import folder used to be called "Imported from iOS". Finds photos that
+    /// were there when they were recorded, if it's been renamed since.
+    static func current(_ path: String) -> String {
+        let old = "/Pictures/Imported from iOS/"
+        guard path.contains(old), !Disk.exists(URL(fileURLWithPath: path)) else { return path }
+        let new = path.replacingOccurrences(of: old, with: "/Pictures/Imported/")
+        return Disk.exists(URL(fileURLWithPath: new)) ? new : path
+    }
 
     private func remember(key: String, device: String, phonePath: String, _ e: Entry) {
         exact[key] = e

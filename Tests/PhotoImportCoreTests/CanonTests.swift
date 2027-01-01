@@ -1,0 +1,154 @@
+import Foundation
+import CryptoKit
+import Testing
+@testable import PhotoImportCore
+
+/// A pretend Canon camera on this Mac, which answers like an EOS R3.
+final class PretendCanon: @unchecked Sendable {
+    var files: [String: Data] = [:]                   // "cfex/100EOSR3/053A0001.CR3"
+    var password: String?
+    var busy = 0, short = false, requests: [String] = []
+    private let s: Int32
+    let base: URL
+
+    init() {
+        s = socket(AF_INET, SOCK_STREAM, 0)
+        var a = sockaddr_in(), len = socklen_t(MemoryLayout<sockaddr_in>.size)
+        a.sin_family = sa_family_t(AF_INET); a.sin_addr.s_addr = inet_addr("127.0.0.1")
+        let sock = s
+        withUnsafeMutablePointer(to: &a) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { _ = bind(sock, $0, len); listen(sock, 8); getsockname(sock, $0, &len) } }
+        base = URL(string: "http://127.0.0.1:\(UInt16(bigEndian: a.sin_port))/ccapi")!
+        Thread { [weak self, s] in
+            while true {
+                let c = accept(s, nil, nil)
+                guard c >= 0, let self else { return }
+                self.answer(c)
+                close(c)
+            }
+        }.start()
+    }
+    deinit { close(s) }
+
+    private func answer(_ c: Int32) {
+        var b = [UInt8](repeating: 0, count: 8192), text = ""
+        while !text.contains("\r\n\r\n") { let n = recv(c, &b, b.count, 0); if n <= 0 { return }; text += String(decoding: b[..<n], as: UTF8.self) }
+        let path = text.split(separator: " ")[1]
+        requests.append(String(path))
+        var status = "200 OK", extra = "", body = Data()
+        if let password, !accepts(text, String(path), password) {
+            status = "401 Unauthorized"; extra = "WWW-Authenticate: Digest realm=\"cam\", nonce=\"abc\", qop=\"auth\", algorithm=MD5\r\n"
+        } else if path.contains("/contents/") && busy > 0 { busy -= 1; status = "503 Service Unavailable" }
+        else if let d = reply(String(path)) { body = d } else { status = "404 Not Found" }
+        let cut = short && !path.contains("?") && path.hasSuffix(".CR3")
+        var out = Data("HTTP/1.1 \(status)\r\n\(extra)Content-Length: \(body.count)\r\nConnection: close\r\n\r\n".utf8) + (cut ? body.dropLast(10) : body)
+        while !out.isEmpty { let n = out.withUnsafeBytes { send(c, $0.baseAddress, $0.count, 0) }; if n <= 0 { return }; out = Data(out.dropFirst(n)) }
+    }
+
+    private func accepts(_ text: String, _ path: String, _ password: String) -> Bool {
+        guard let h = text.split(separator: "\r\n").first(where: { $0.hasPrefix("Authorization: Digest") }) else { return false }
+        func v(_ k: String) -> String { h.firstMatch(of: try! Regex("[ ,]\(k)=\"?([^\",]*)")).map { String($0.output[1].substring!) } ?? "" }
+        func md5(_ s: String) -> String { Insecure.MD5.hash(data: Data(s.utf8)).map { String(format: "%02x", $0) }.joined() }
+        return v("response") == md5([md5("me:cam:\(password)"), "abc", v("nc"), v("cnonce"), "auth", md5("GET:\(path)")].joined(separator: ":"))
+    }
+
+    private func reply(_ path: String) -> Data? {
+        let c = "/ccapi/ver110/contents", bits = path.components(separatedBy: "?"), p = bits[0], q = bits.count > 1 ? bits[1] : ""
+        func json(_ o: Any) -> Data { try! JSONSerialization.data(withJSONObject: o) }
+        switch p {
+        case "/ccapi": return json(["ver100": [["path": "/ccapi/ver100/deviceinformation", "get": true], ["path": "/ccapi/ver100/contents", "get": true]],
+                                    "ver110": [["path": c, "get": true], ["path": "/ccapi/ver110/devicestatus/storage", "get": true]]])
+        case "/ccapi/ver100/deviceinformation": return json(["productname": "Canon EOS R3", "serialnumber": "0012"])
+        case "/ccapi/ver110/devicestatus/storage":
+            return json(["storagelist": ["cfex", "sd"].map { n in ["name": n, "contentsnumber": files.keys.filter { $0.hasPrefix(n) }.count, "spacesize": 1000 - files.filter { $0.key.hasPrefix(n) }.values.map(\.count).reduce(0, +)] as [String: Any] }])
+        default: break
+        }
+        guard p.hasPrefix(c + "/") else { return nil }
+        let rest = String(p.dropFirst(c.count + 1)), inside = files.keys.filter { $0.hasPrefix(rest + "/") }.sorted()
+        if let d = files[rest] {
+            return q == "kind=info" ? json(["filesize": d.count, "lastmodifieddate": "Fri, 01 Jan 2027 09:30:0\(d.count % 10) GMT"]) : d
+        }
+        if !rest.contains("/") { return json(["path": Set(inside.map { c + "/" + $0.split(separator: "/").prefix(2).joined(separator: "/") }).sorted()]) }
+        if q == "kind=number" { return json(["contentsnumber": inside.count, "pagenumber": (inside.count + 1) / 2]) }      // 2 to a page
+        guard let n = Int(q.dropFirst("page=".count)) else { return nil }
+        return json(["path": inside.dropFirst((n - 1) * 2).prefix(2).map { c + "/" + $0 }])
+    }
+}
+
+@Suite struct CanonTests {
+    private func camera() throws -> (PretendCanon, CanonCamera, URL) {
+        let p = PretendCanon()
+        for n in 1...5 { p.files["cfex/100EOSR3/053A000\(n).CR3"] = Data((0..<(90_000 + n)).map { _ in UInt8.random(in: 0...255) }) }
+        p.files["cfex/100EOSR3/053A0002.WAV"] = Data("voice".utf8)
+        p.files["sd/100EOSR3/053A0009.CR3"] = Data("backup".utf8)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("canon-" + UUID().uuidString)
+        return (p, CanonCamera(uuid: "demo", base: p.base, model: "Canon"), dir)
+    }
+    private func run(_ c: CanonCamera, _ dir: URL, card: String = "cfex") throws -> ImportResult {
+        let i = c.info
+        return try Importer(phone: CanonSource(try #require(i.cards.first { $0.volume == card }), camera: c, info: i),
+                            folder: dir.appendingPathComponent("in"), dataFolder: dir.appendingPathComponent("data")).run()
+    }
+
+    @Test func copiesOneCardExactlyAndOnlyOnce() throws {
+        let (p, c, dir) = try camera(); defer { try? FileManager.default.removeItem(at: dir) }
+        try c.refresh()
+        #expect(c.info.id == "camera:Canon EOS R3:12"); #expect(c.info.cards.map(\.type) == ["CFexpress", "SD"]); #expect(!c.info.byCable)
+        p.busy = 2
+        let r = try run(c, dir)
+        #expect(r.complete); #expect(r.copied == 6); #expect(r.items == 5)
+        for (k, d) in p.files where k.hasPrefix("cfex") { #expect(try Data(contentsOf: dir.appendingPathComponent("in/" + (k as NSString).lastPathComponent)) == d) }
+        #expect(!p.requests.contains { $0.contains("/contents/sd") }, "left the unticked card alone")
+        p.requests = []
+        #expect(try run(c, dir).inFolder == 6); #expect(!p.requests.contains { $0.hasSuffix(".CR3") }, "nothing was sent twice")
+    }
+
+    @Test func theSameCardInAReaderIsAlreadyImported() throws {
+        let (p, c, dir) = try camera(); defer { try? FileManager.default.removeItem(at: dir) }
+        try c.refresh(); _ = try run(c, dir)
+        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        for (k, d) in p.files where k.hasPrefix("cfex") {
+            let u = dir.appendingPathComponent("card/DCIM/" + k.dropFirst(5))
+            try FileManager.default.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try d.write(to: u)
+            try FileManager.default.setAttributes([.modificationDate: f.date(from: "2027-01-01 09:30:0\(d.count % 10)")!], ofItemAtPath: u.path)
+        }
+        let card = CardInfo(id: "x", root: dir.appendingPathComponent("card"), volume: "x", type: "CFexpress", photos: 5)
+        let r = try Importer(phone: CardSource(card, camera: c.info), folder: dir.appendingPathComponent("in"), dataFolder: dir.appendingPathComponent("data")).run()
+        #expect(r.copied == 0); #expect(r.inFolder == 6)
+    }
+
+    @Test func reportsAPhotoThatArrivesShort() throws {
+        let (p, c, dir) = try camera(); defer { try? FileManager.default.removeItem(at: dir) }
+        try c.refresh(); p.short = true
+        let r = try? run(c, dir)
+        #expect(r?.complete != true)
+        let saved = (try? FileManager.default.contentsOfDirectory(atPath: dir.appendingPathComponent("in").path)) ?? []
+        #expect(!saved.contains { $0.hasSuffix(".CR3") }, "\(saved)")
+    }
+
+    @Test func needsTheRightPassword() throws {
+        let (p, c, dir) = try camera(); defer { try? FileManager.default.removeItem(at: dir) }
+        p.password = "right"
+        #expect(throws: (any Error).self) { try c.refresh() }
+        #expect(c.info.needsPassword); #expect(!c.info.nameKnown); #expect(c.info.cards.isEmpty)
+        c.setLogin("me", "wrong"); #expect(throws: (any Error).self) { try c.refresh() }; #expect(c.info.needsPassword)
+        c.setLogin("me", "right"); try c.refresh()
+        #expect(!c.info.needsPassword); #expect(try run(c, dir).copied == 6)
+    }
+
+    @Test func noticesAReusedNameAfterTheCardIsWiped() throws {
+        let (p, c, dir) = try camera(); defer { try? FileManager.default.removeItem(at: dir) }
+        try c.refresh(); _ = try run(c, dir)
+        let card = try #require(c.info.cards.first), source = CanonSource(card, camera: c, info: c.info), before = try source.version()
+        p.files = ["cfex/100EOSR3/053A0001.CR3": Data("new photo".utf8)]
+        #expect(try source.version() != before)
+        #expect(try run(c, dir).copied == 1)
+        #expect(try Data(contentsOf: dir.appendingPathComponent("in/053A0001.CR3")).count == 90_001, "the first one is untouched")
+    }
+
+    @Test func onlyTrustsTheAddressThatAnswered() {
+        let x = { (h: String) -> String in "<modelName>Canon EOS R3</modelName><a>http://\(h):8080/ccapi</a>" }
+        #expect(CanonWiFi.camera(from: x("10.0.0.5"), uuid: "demo", host: "10.0.0.5")?.model == "Canon EOS R3")
+        #expect(CanonWiFi.camera(from: x("example.com"), uuid: "demo", host: "10.0.0.5") == nil)
+    }
+}

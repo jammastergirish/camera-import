@@ -62,11 +62,17 @@ public protocol PhoneSource: AnyObject {
     var kind: String { get }
     /// A path for each photo and video, or nil if the Photos database has the list.
     func library() throws -> [String]?
+    /// Changes whenever there might be something new, or nil to use the Photos database.
+    func version() throws -> String?
+    /// True if stopping partway through a file would upset it.
+    var finishesFiles: Bool { get }
 }
 
 public extension PhoneSource {
     var kind: String { "phone" }
     func library() throws -> [String]? { nil }
+    func version() throws -> String? { nil }
+    var finishesFiles: Bool { false }
 }
 
 /// A folder on this Mac with the same layout as a phone.
