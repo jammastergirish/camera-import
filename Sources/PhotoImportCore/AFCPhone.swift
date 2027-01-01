@@ -6,8 +6,10 @@ public struct PhoneInfo: Identifiable, Hashable, Sendable {
     public let name: String
     public let kind: String          // "iPhone" or "iPad"
     public let byCable: Bool
+    public let nameKnown: Bool       // false if it hasn't said what it's called yet
 
-    public init(id: String, name: String, kind: String = "iPhone", byCable: Bool) {
+    public init(id: String, name: String, kind: String = "iPhone", byCable: Bool, nameKnown: Bool = true) {
+        self.nameKnown = nameKnown
         self.id = id
         self.kind = kind
         self.name = name
@@ -40,8 +42,9 @@ public final class AFCPhone: PhoneSource {
             guard let udid = md.copyIdentifier(d)?.takeRetainedValue() as String? else { continue }
             let cable = md.interfaceType(d) == 1
             if let old = found[udid], old.byCable || !cable { continue }
-            let (name, kind) = describe(md, d) ?? ("iPhone", "iPhone")
-            found[udid] = PhoneInfo(id: udid, name: name, kind: kind, byCable: cable)
+            let known = describe(md, d)
+            found[udid] = PhoneInfo(id: udid, name: known?.name ?? "iPhone", kind: known?.kind ?? "iPhone",
+                                    byCable: cable, nameKnown: known != nil)
         }
         return found.values.sorted { $0.name < $1.name }
     }

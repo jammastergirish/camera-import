@@ -20,8 +20,9 @@ Works by cable or Wi-Fi. Deleting needs a cable.
 The phone's own Photos database says what's in the library. Recently Deleted
 and files that other apps keep out of the library are left alone.
 
-Everything goes to one folder (default `~/Pictures/Imported from iOS`), with no
-subfolders: originals, both halves of Live Photos, edited versions as
+Each phone gets one folder, named after it, such as `~/Pictures/Imported from
+iOS/Sam's iPhone`. You can pick another place for them. Everything from the phone
+goes straight in there, with no more subfolders: originals, both halves of Live Photos, edited versions as
 `IMG_0001-edited.HEIC`, and the small `.AAE` files Apple keeps beside edited
 photos. Files keep the phone's created and modified dates.
 
@@ -34,8 +35,8 @@ Import/Import record.tsv`, its list of what it has imported.
    didn't change meanwhile.
 2. The copy was flushed to disk, read back, and has the same SHA-256 as the
    bytes that arrived.
-3. It was moved into place without replacing anything. Another photo with the
-   same name becomes `IMG_0001 (2).HEIC`; a newer version of the same file
+3. It was moved into place without replacing anything. Another photo from
+   that phone with the same name becomes `IMG_0001 (2).HEIC`; a newer version of the same file
    becomes `IMG_0001 v2.HEIC`.
 4. It was added to `Import record.tsv`, with its SHA-256.
 
@@ -50,7 +51,17 @@ minute while it's open, the Mac is awake and the phone is on the same Wi-Fi. It
 only copies, and never deletes. It pauses while the phone is on a cable.
 
 A sleeping phone may not answer. The app then tries again every minute, so photos
-can arrive late. Closing the window leaves it running; choose Quit to stop it.
+can arrive late. **Check now**, the round button, looks straight away. Closing the
+window leaves it running; choose Quit to stop it.
+
+## More than one phone
+
+Plug each phone in once by cable, unlock it and tap **Trust**. After that it can
+also connect over Wi-Fi, if **Show this iPhone when on Wi-Fi** is ticked for it in
+Finder. Every phone that's connected is in the menu at the top of the window, and
+automatic copying looks at all of them.
+
+If you rename a phone, its new photos go to a folder with the new name.
 
 ## Skipping what's in Lightroom
 
@@ -59,8 +70,9 @@ original name and exact size. Catalogs are only ever opened read-only.
 
 ## Deleting from the iPhone
 
-**Delete from iPhone after import** is ticked unless you untick it, and the app
-remembers your choice. Over Wi-Fi it's greyed out, and photos are only copied.
+**Delete from iPhone after import** starts ticked for the first phone you use, and
+unticked for any other. The app remembers your choice for each phone. The big button says **Import and delete** when it will
+delete, and **Import all** when it won't. Over Wi-Fi it's greyed out, and photos are only copied.
 
 A photo is deleted only if every file it's made of is unchanged on the phone and
 has an identical copy (same SHA-256) on this Mac right then, in the import folder
@@ -109,7 +121,7 @@ open -n build/iOSPhotoImport.app --args -demoPhone <folder> -demoDestination <fo
 ```
 
 Add `-demoWiFi YES` to pretend it's on Wi-Fi, and `-checkEvery 5` to look for new
-photos every 5 seconds.
+photos every 5 seconds. `-demoPhone2`, `-demoName2` and `-demo2WiFi` add another phone.
 
 The look and the build scripts come from
 [GraphiteEmber](https://github.com/jammastergirish/GraphiteEmber).

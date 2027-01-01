@@ -271,6 +271,32 @@ final class FakeDeleter: PhotoDeleter {
         #expect(r.complete); #expect(r.items == 2); #expect(r.onlyInCloud == 1)
     }
 
+    // MARK: Several phones
+
+    @Test func givesEachPhoneItsOwnFolder() {
+        let name = PhoneFolders.name
+        #expect(name("Sam's iPhone", "a", [:]) == "Sam's iPhone")
+        #expect(name("iPhone", "b", ["a": "iPhone"]) == "iPhone (2)")
+        #expect(name("iphone", "b", ["a": "iPhone"]) == "iphone (2)", "the Mac's disk ignores case")
+        #expect(name("iPhone", "b", ["b": "iPhone (2)"]) == "iPhone (2)", "keeps its number")
+        #expect(name("New name", "a", ["a": "Old name"]) == "New name")
+        #expect(name("../a/b:c", "a", [:]) == "-a-b-c"); #expect(name(" .. ", "a", [:]) == "iPhone")
+    }
+
+    @Test func twoPhonesWithTheSameFileNamesStayApart() throws {
+        let a = try Fixture(), b = try Fixture()
+        let one = try a.add(heic, Fixture.random(50)), two = try b.add(heic, Fixture.random(50))
+        try a.writeDatabase(); try b.writeDatabase()
+        let run = { (f: Fixture, id: String, sub: String) in
+            try Importer(phone: FolderPhone(root: f.phoneRoot, id: id), folder: a.dest.appendingPathComponent(sub), dataFolder: a.data).run()
+        }
+        #expect(PhoneFolders.firstPhone(dataFolder: a.data) == nil)
+        #expect(try run(a, "a", "A").copied == 1); #expect(try run(b, "b", "B").copied == 1)
+        #expect(a.saved("A/IMG_0001.HEIC") == one); #expect(a.saved("B/IMG_0001.HEIC") == two)
+        #expect(try run(a, "a", "A").inFolder == 1); #expect(try run(b, "b", "B").inFolder == 1)
+        #expect(PhoneFolders.firstPhone(dataFolder: a.data) == "a")
+    }
+
     // MARK: Looking for new photos
 
     @Test func countsNewFilesWithoutTouchingAnything() throws {

@@ -17,7 +17,7 @@ final class Record {
     private var exact: [String: Entry] = [:]           // this version of this file
     private var latest: [String: String] = [:]         // phone path → where its last copy went
     private var paths = Set<String>()                  // every copy made
-    private var numbers: [String: Set<Int>] = [:]      // "img_0001" → numbers given out
+    private var numbers: [String: Set<Int>] = [:]      // phone and "img_0001" → numbers given out
 
     /// With `readOnly`, nothing on disk is created or changed.
     init(folder: URL, readOnly: Bool = false) throws {
@@ -51,7 +51,7 @@ final class Record {
         paths.insert(e.path)
         latest[device + "\t" + phonePath] = e.path
         let (base, n) = Filing.parse(saved: (e.path as NSString).lastPathComponent)
-        numbers[base, default: []].insert(n)
+        numbers[device + "\t" + base, default: []].insert(n)
     }
 
     private static func key(_ file: PhoneFile, _ device: String) -> String {
@@ -67,7 +67,7 @@ final class Record {
     /// Whether the app made this copy itself, so it's known which photo it is.
     func made(_ path: String) -> Bool { paths.contains(path) }
 
-    func isUsed(_ base: String, _ number: Int) -> Bool { numbers[base]?.contains(number) ?? false }
+    func isUsed(_ base: String, _ number: Int, device: String) -> Bool { numbers[device + "\t" + base]?.contains(number) ?? false }
 
     func add(_ file: PhoneFile, device: String, _ e: Entry) throws {
         let key = Self.key(file, device)

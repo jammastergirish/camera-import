@@ -381,7 +381,8 @@ public final class Importer: @unchecked Sendable {
     }
 
     /// iPhones reuse names like IMG_0001. Finds the first number no other photo
-    /// has had, here or in an earlier import, so names stay unique in Lightroom too.
+    /// from this phone has had, here or in an earlier import, so names stay unique
+    /// in Lightroom too. Other phones have their own folders, so they don't count.
     private func freeNumber(_ copies: [(copy: Staged, name: String)], _ record: Record) throws -> Int {
         let base = Filing.parse(saved: copies[0].name).base
         var n = 1
@@ -392,7 +393,7 @@ public final class Importer: @unchecked Sendable {
                       Disk.size(url) == c.copy.file.size else { return false }
                 return try Disk.sha256(url) == c.copy.sha256
             }
-            if allOurs && !record.isUsed(base, n) { return n }
+            if allOurs && !record.isUsed(base, n, device: phone.id) { return n }
             n += 1
         }
     }

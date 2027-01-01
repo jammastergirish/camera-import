@@ -123,9 +123,8 @@ struct HomeView: View {
         guard state.autoCopy else { return nil }
         if state.phone == nil { return "Waiting for your iPhone or iPad." }
         if !state.onWiFi { return "Paused while the \(state.kind) is on a cable." }
-        let last = state.lastChecked.map { " Last checked at \($0.formatted(date: .omitted, time: .shortened))." } ?? ""
-        if state.checkFailed { return "The \(state.kind) isn't answering, probably because it's asleep. Trying again every minute." + last }
-        return "Checks every minute while this app is open. Never deletes." + last
+        return state.phones.count > 1 ? "Checks each phone on Wi-Fi every minute while this app is open. Never deletes."
+            : "Checks every minute while this app is open. Never deletes."
     }
 
     private var deleteHint: String? {
@@ -159,7 +158,8 @@ struct HomeView: View {
 
     private var banner: some View {
         HStack(spacing: 16) {
-            ImportButton(importing: state.isBusy, stopping: state.status == .stopping, enabled: state.phone != nil || state.isBusy) {
+            ImportButton(importing: state.isBusy, waiting: state.status == .stopping || state.isChecking && !state.isBusy,
+                         enabled: state.phone != nil || state.isBusy, checks: state.isWatching, title: action) {
                 state.toggle()
             }
             .keyboardShortcut("i", modifiers: .command)
@@ -186,9 +186,10 @@ struct HomeView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
         .background(Theme.inversePanelBG, in: RoundedRectangle(cornerRadius: 10))
-        // The whole panel starts an import. Only the round button stops one.
+        // The whole panel works as the button, except that only the round
+        // button stops an import.
         .contentShape(Rectangle())
-        .onTapGesture { if !state.isBusy && state.phone != nil { state.toggle() } }
+        .onTapGesture { if !state.isBusy && !state.isChecking && state.phone != nil { state.toggle() } }
     }
 
     private var fraction: Double {
@@ -196,11 +197,16 @@ struct HomeView: View {
         return p.bytesTotal > 0 ? Double(p.bytesDone) / Double(p.bytesTotal) : Double(p.filesDone) / Double(max(1, p.filesTotal))
     }
 
+    /// What pressing the button does when nothing is running.
+    private var action: String {
+        if state.isWatching { return "Check now" }
+        return state.phone != nil && state.willDelete ? "Import and delete" : "Import all"
+    }
+
     private var headline: String {
         let p = state.progress
         guard state.isBusy else {
-            if let r = state.result { return r.copied == 0 && r.complete ? "Up to date" : "\(r.copied.formatted()) copied" }
-            return "Import all"
+            return state.isWatching ? "Watching for new photos" : action
         }
         switch p.phase {
         case .listing: return p.filesFound == 0 ? "Opening…" : p.filesFound.formatted()
@@ -212,8 +218,11 @@ struct HomeView: View {
     private var detail: String {
         let p = state.progress
         guard state.isBusy else {
-            guard let r = state.result else { return "⌘I" }
-            return "\(r.items.formatted()) \(r.items == 1 ? "photo or video" : "photos and videos") in the phone's library"
+            guard state.isWatching else { return "⌘I" }
+            if state.isChecking { return "Checking…" }
+            if state.checkFailed { return "The \(state.kind) isn't answering. Trying every minute." }
+            guard let last = state.lastChecked else { return "Checking…" }
+            return "Last checked at \(last.formatted(date: .omitted, time: .shortened)) · \(state.copiedByItself.formatted()) copied"
         }
         if state.status == .stopping { return "Stopping…" }
         switch p.phase {
@@ -238,12 +247,15 @@ struct HomeView: View {
             }
             .foregroundStyle(r.complete ? Theme.successText : Theme.emberText)
             Divider().overlay(Theme.divider)
+            if state.phones.count > 1, let p = state.resultPhone {
+                Text(p.name).font(.system(size: 12)).foregroundStyle(Theme.textSecondary).lineLimit(1)
+            }
             line("Copied now", r.copied, r.copiedBytes)
             if r.inFolder > 0 { line("Already in folder", r.inFolder, nil) }
             if r.inLightroom > 0 { line("Already in Lightroom", r.inLightroom, nil) }
             if r.moved > 0 { line("Imported earlier, since moved", r.moved, nil) }
-            line("Total on \(state.kind)", r.onPhone, r.onPhoneBytes)
-            if r.deleted > 0 { line("Photos deleted from \(state.kind)", r.deleted, nil) }
+            line("Total on \(state.resultPhone?.kind ?? state.kind)", r.onPhone, r.onPhoneBytes)
+            if r.deleted > 0 { line("Photos deleted from \(state.resultPhone?.kind ?? state.kind)", r.deleted, nil) }
             if let why = state.notDeleting, r.items > 0 {
                 Text(why)
                     .font(.system(size: 11.5)).foregroundStyle(Theme.overlayDim).fixedSize(horizontal: false, vertical: true)
@@ -252,7 +264,9 @@ struct HomeView: View {
                 Text(note).font(.system(size: 11.5)).foregroundStyle(Theme.emberText).fixedSize(horizontal: false, vertical: true)
             }
             if r.copied == 0 && r.moved > 0 {
-                Button("Copy them again") { state.start(again: true) }
+                Button("Copy them again") {
+                    if let p = state.phones.first(where: { $0.id == state.resultPhone?.id }) { state.start(p, again: true) }
+                }
                     .buttonStyle(EmberLinkButtonStyle())
                     .help("Copies photos you imported before that are no longer in the import folder")
             }

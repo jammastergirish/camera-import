@@ -7,7 +7,6 @@ import ImageCaptureCore
 /// connected by cable.
 public final class ImageCaptureDeleter: NSObject, PhotoDeleter, ICDeviceBrowserDelegate, ICCameraDeviceDelegate, @unchecked Sendable {
     private let phoneID: String
-    private let phoneName: String
     private var browser: ICDeviceBrowser?
     private var camera: ICCameraDevice?
     private var files: [PhoneFile] = []
@@ -20,7 +19,6 @@ public final class ImageCaptureDeleter: NSObject, PhotoDeleter, ICDeviceBrowserD
 
     public init(_ phone: PhoneInfo) {
         phoneID = phone.id
-        phoneName = phone.name
     }
 
     /// Blocks until the phone has answered. Call it off the main thread.
@@ -73,9 +71,9 @@ public final class ImageCaptureDeleter: NSObject, PhotoDeleter, ICDeviceBrowserD
 
     public func deviceBrowser(_ browser: ICDeviceBrowser, didAdd device: ICDevice, moreComing: Bool) {
         guard camera == nil, let cam = device as? ICCameraDevice else { return }
-        // The serial number is the phone's ID. Without one, go by name.
-        let serial = device.serialNumberString ?? ""
-        guard serial.isEmpty ? device.name == phoneName : Self.samePhone(serial, phoneID) else { return }
+        // The serial number is the phone's ID. Names won't do: two phones can
+        // have the same one.
+        guard Self.samePhone(device.serialNumberString ?? "", phoneID) else { return }
         camera = cam
         cam.delegate = self
         cam.mediaPresentation = .originalAssets         // else HEICs are listed as JPEGs

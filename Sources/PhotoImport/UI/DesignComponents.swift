@@ -30,34 +30,37 @@ enum AppArtwork {
 
 // MARK: - Import button
 
-/// Big round ember button: an arrow when idle, a rounded square while importing.
+/// Big round ember button: an arrow when idle (circling when it checks for new
+/// photos), a rounded square while importing, a spinner while waiting.
 struct ImportButton: View {
     var importing: Bool
-    var stopping: Bool
+    var waiting: Bool
     var enabled: Bool
+    var checks: Bool
+    var title: String
     var action: () -> Void
 
     var body: some View {
         Button(action: action) {
             ZStack {
                 Circle().stroke(Theme.ember.opacity(importing ? 0.9 : 0.5), lineWidth: 2).frame(width: 46, height: 46)
-                if stopping {
+                if waiting {
                     EmberSpinner(size: 18)
                 } else if importing {
                     RoundedRectangle(cornerRadius: 4).fill(Theme.ember).frame(width: 16, height: 16)
                 } else {
                     Circle().fill(Theme.ember).frame(width: 34, height: 34)
-                    Image(systemName: "arrow.down").font(.system(size: 16, weight: .bold)).foregroundStyle(.white)
+                    Image(systemName: checks ? "arrow.clockwise" : "arrow.down").font(.system(size: 16, weight: .bold)).foregroundStyle(.white)
                 }
             }
             .frame(width: 50, height: 50)
             .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .disabled(!enabled || stopping)
+        .disabled(!enabled || waiting)
         .opacity(enabled ? 1 : 0.35)
-        .help(importing ? "Stop importing" : "Import everything")
-        .accessibilityLabel(importing ? "Stop importing" : "Import everything")
+        .help(importing ? "Stop importing" : title)
+        .accessibilityLabel(importing ? "Stop importing" : title)
     }
 }
 
