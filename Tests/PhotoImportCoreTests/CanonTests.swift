@@ -129,6 +129,29 @@ final class PretendCanon: @unchecked Sendable {
         #expect(p.files["cfex/100EOSR3/053A0002.WAV"] == nil, "the voice memo goes with its photo")
     }
 
+    @Test func showsProgressAndStopsPartwayThroughDeleting() throws {
+        let (p, c, dir) = try camera(); defer { try? FileManager.default.removeItem(at: dir) }
+        try c.refresh(); _ = try run(c, dir)
+        let i = c.info, card = try #require(i.cards.first)
+        var seen: [ImportProgress] = [], importer: Importer!
+        importer = Importer(phone: CanonSource(card, camera: c, info: i), folder: dir.appendingPathComponent("in"), dataFolder: dir.appendingPathComponent("data"),
+                            deleter: StopAfter(2, CanonDeleter(card: card, camera: c)) { importer.cancel() }) { seen.append($0) }
+        let r = try importer.run()
+        let checking = seen.filter { $0.phase == .checking && $0.filesTotal == 5 }
+        #expect(checking.first?.filesDone == 0); #expect(checking.allSatisfy { $0.bytesDone <= $0.bytesTotal && $0.filesDone <= 5 })
+        #expect(zip(checking, checking.dropFirst()).allSatisfy { $0.bytesDone <= $1.bytesDone }, "never goes backwards")
+        #expect(seen.last { $0.phase == .deleting }?.filesTotal == 6)
+        #expect(p.deletes.count == 2, "\(p.deletes)"); #expect(p.files.keys.filter { $0.hasPrefix("cfex") }.count == 4)
+        #expect(r.deleteNote?.contains("You stopped it") == true, "\(r.deleteNote ?? "")")
+    }
+
+    /// Presses Stop after a number of files.
+    private struct StopAfter: PhotoDeleter {
+        let n: Int, real: PhotoDeleter, stop: () -> Void
+        init(_ n: Int, _ real: PhotoDeleter, _ stop: @escaping () -> Void) { self.n = n; self.real = real; self.stop = stop }
+        func delete(_ files: [PhoneFile], done: @escaping (Int) throws -> Void) throws { try real.delete(files) { if $0 == n { stop() }; try done($0) } }
+    }
+
     @Test func neverDeletesAFolderOrAChangedFile() throws {
         let (p, c, dir) = try camera(); defer { try? FileManager.default.removeItem(at: dir) }
         try c.refresh()

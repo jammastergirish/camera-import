@@ -273,9 +273,10 @@ struct CanonDeleter: PhotoDeleter {
     let card: CardInfo
     let camera: CanonCamera
 
-    func delete(_ files: [PhoneFile]) throws {
+    func delete(_ files: [PhoneFile], done: @escaping (Int) throws -> Void) throws {
         var kept = 0
-        for f in files where f.path.hasPrefix("DCIM/") {
+        for (i, f) in files.enumerated() where f.path.hasPrefix("DCIM/") {
+            try done(i)
             if try !camera.delete(card.root.path + f.path.dropFirst(4), f) { kept += 1 }
         }
         if kept > 0 { throw PhoneError.failed("They may be protected in the camera, or have changed.") }

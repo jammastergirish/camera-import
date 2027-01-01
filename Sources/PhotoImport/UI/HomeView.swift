@@ -277,7 +277,7 @@ struct HomeView: View {
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
-                if state.isBusy && state.progress.phase == .copying && state.progress.filesTotal > 0 {
+                if state.isBusy && showsBar {
                     EmberBar(fraction: fraction)
                 }
                 Text(detail)
@@ -298,8 +298,15 @@ struct HomeView: View {
         .onTapGesture { if !state.isBusy && !state.isChecking && state.isReady { state.toggle() } }
     }
 
+    private var showsBar: Bool {
+        let p = state.progress
+        // An iPhone may not say how far it's got with deleting.
+        return p.filesTotal > 0 && p.phase != .listing && (p.phase != .deleting || p.filesDone > 0)
+    }
+
     private var fraction: Double {
         let p = state.progress
+        if p.phase == .deleting { return Double(p.filesDone) / Double(max(1, p.filesTotal)) }
         return p.bytesTotal > 0 ? Double(p.bytesDone) / Double(p.bytesTotal) : Double(p.filesDone) / Double(max(1, p.filesTotal))
     }
 
@@ -317,7 +324,8 @@ struct HomeView: View {
         switch p.phase {
         case .listing: return p.filesFound == 0 ? "Opening…" : p.filesFound.formatted()
         case .copying: return "\(p.filesDone.formatted()) / \(p.filesTotal.formatted())"
-        case .deleting: return "Deleting…"
+        case .checking: return "Checking \(min(p.filesDone + 1, p.filesTotal).formatted()) / \(p.filesTotal.formatted())"
+        case .deleting: return p.filesDone == 0 ? "Deleting…" : "Deleting \(p.filesDone.formatted()) / \(p.filesTotal.formatted())"
         }
     }
 
@@ -333,11 +341,11 @@ struct HomeView: View {
         if state.status == .stopping { return "Stopping…" }
         switch p.phase {
         case .listing: return p.filesFound == 0 ? "\(state.phone?.isCamera == true ? "Reading the card" : "Unlock the phone if it's locked")" : "files found so far"
-        case .deleting where state.phone?.isCamera == true && !p.currentName.isEmpty: return "Checking \(p.currentName) first"
         case .deleting: return state.phone?.isCamera == true ? state.onWiFi ? "Keep the camera on" : "Leave the card in" : "Keep the \(state.kind) unlocked"
-        case .copying:
-            guard state.bytesPerSecond > 0, p.bytesTotal > p.bytesDone else { return p.currentName }
+        case .copying, .checking:
+            guard state.bytesPerSecond > 0, p.bytesTotal > p.bytesDone else { return p.phase == .checking ? "Comparing with this Mac before deleting" : p.currentName }
             let left = Double(p.bytesTotal - p.bytesDone) / state.bytesPerSecond
+            if p.phase == .checking { return "\(size(p.bytesDone)) of \(size(p.bytesTotal)) · \(Format.length(left)) left, then deletes" }
             return "\(size(p.bytesDone)) of \(size(p.bytesTotal)) · \(size(Int64(state.bytesPerSecond)))/s · \(Format.length(left)) left"
         }
     }

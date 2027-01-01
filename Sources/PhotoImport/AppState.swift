@@ -228,7 +228,12 @@ final class AppState: ObservableObject {
     }
 
     /// Cameras imported from over Wi-Fi before that aren't here now.
-    var missingCameras: [String] { knownCameras.filter { id in !phones.contains { $0.id == id } }.sorted() }
+    var missingCameras: [String] {
+        knownCameras.filter { id in
+            // One that's still connecting hasn't given its full ID yet.
+            !phones.contains { $0.id == id || $0.isCamera && !$0.nameKnown && $0.name == Cameras.model(of: id) }
+        }.sorted()
+    }
     /// It won't be listed or copied from by itself until it's imported from again.
     func forget(_ camera: String) { knownCameras.remove(camera) }
 
@@ -422,9 +427,10 @@ final class AppState: ObservableObject {
     }
 
     private func update(_ p: ImportProgress) {
+        if p.phase != progress.phase { startedCopying = nil; bytesPerSecond = 0 }
         progress = p
         showThumbnails(p.recentPhotos)
-        guard p.phase == .copying else { return }
+        guard p.phase == .copying || p.phase == .checking else { return }
         if let s = startedCopying {
             let t = Date().timeIntervalSince(s)
             if t > 1 { bytesPerSecond = Double(p.bytesDone) / t }

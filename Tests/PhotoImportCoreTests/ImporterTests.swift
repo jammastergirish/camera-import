@@ -119,7 +119,7 @@ final class FakeDeleter: PhotoDeleter {
     unowned let f: Fixture
     var asked: [String] = [], works = true
     init(_ f: Fixture) { self.f = f }
-    func delete(_ files: [PhoneFile]) throws {
+    func delete(_ files: [PhoneFile], done: @escaping (Int) throws -> Void) throws {
         asked += files.map(\.path)
         guard works else { throw PhoneError.failed("No.") }
         for p in files.map(\.path) { f.status[p] = (1, 3) }

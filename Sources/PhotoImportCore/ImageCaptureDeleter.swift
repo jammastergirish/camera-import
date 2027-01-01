@@ -22,7 +22,15 @@ public final class ImageCaptureDeleter: NSObject, PhotoDeleter, ICDeviceBrowserD
     }
 
     /// Blocks until the phone has answered. Call it off the main thread.
-    public func delete(_ files: [PhoneFile]) throws { try run(files, dryRun: false) }
+    /// It's one request for all of them, so it can't be stopped once it's sent.
+    public func delete(_ files: [PhoneFile], done: @escaping (Int) throws -> Void) throws {
+        removed = 0
+        report = { try? done($0) }
+        defer { report = nil }
+        try run(files, dryRun: false)
+    }
+    private var removed = 0
+    private var report: ((Int) -> Void)?
 
     /// Does everything except the deleting. Returns the names it would delete.
     func wouldDelete(_ files: [PhoneFile]) throws -> [String] {
@@ -128,7 +136,11 @@ public final class ImageCaptureDeleter: NSObject, PhotoDeleter, ICDeviceBrowserD
     public func deviceBrowser(_ browser: ICDeviceBrowser, didRemove device: ICDevice, moreGoing: Bool) {}
     public func device(_ device: ICDevice, didCloseSessionWithError error: Error?) {}
     public func cameraDevice(_ camera: ICCameraDevice, didAdd items: [ICCameraItem]) {}
-    public func cameraDevice(_ camera: ICCameraDevice, didRemove items: [ICCameraItem]) {}
+    public func cameraDevice(_ camera: ICCameraDevice, didRemove items: [ICCameraItem]) {
+        guard asked else { return }
+        removed += items.count
+        report?(min(removed, files.count))
+    }
     public func cameraDevice(_ camera: ICCameraDevice, didRenameItems items: [ICCameraItem]) {}
     public func cameraDevice(_ camera: ICCameraDevice, didReceiveThumbnail thumbnail: CGImage?, for item: ICCameraItem, error: Error?) {}
     public func cameraDevice(_ camera: ICCameraDevice, didReceiveMetadata metadata: [AnyHashable: Any]?, for item: ICCameraItem, error: Error?) {}

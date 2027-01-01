@@ -2,10 +2,10 @@ import Foundation
 import CryptoKit
 
 public struct ImportProgress: Sendable {
-    public enum Phase: Sendable { case listing, copying, deleting }
+    public enum Phase: Sendable { case listing, copying, checking, deleting }     // checking is before deleting
     public var phase: Phase = .listing
     public var filesFound = 0
-    public var filesTotal = 0        // files to copy this time
+    public var filesTotal = 0        // files to copy or delete, or photos to check
     public var filesDone = 0
     public var bytesTotal: Int64 = 0
     public var bytesDone: Int64 = 0
@@ -61,7 +61,9 @@ public struct ImportResult: Sendable {
 public protocol PhotoDeleter {
     /// Asks the phone to delete these files' photos. The importer checks for
     /// itself afterwards which ones have gone.
-    func delete(_ files: [PhoneFile]) throws
+    /// Calls `done` with how many it's got through, if it knows. If that throws, it
+    /// stops there.
+    func delete(_ files: [PhoneFile], done: @escaping (Int) throws -> Void) throws
 }
 
 /// Copies every photo and video in a phone's library to one folder. The
@@ -149,7 +151,7 @@ public final class Importer: @unchecked Sendable {
             tell(force: true)                       // so the last files copied aren't missed
 
             if let deleter {
-                progress.phase = .deleting
+                progress.phase = .checking
                 tell(force: true)
                 try deleteImported(items, record, deleter)
             }
@@ -491,7 +493,7 @@ public final class Importer: @unchecked Sendable {
         if phone.finishesFiles && justRead[f.path] == f { return true }
         var hash = SHA256()
         let finish = phone.finishesFiles && f.size < 200_000_000
-        try phone.read(f.path) { if !finish { try checkCancelled() }; hash.update(bufferPointer: $0) }
+        try phone.read(f.path) { if !finish { try checkCancelled() }; hash.update(bufferPointer: $0); progress.bytesDone += Int64($0.count); tell() }
         try checkCancelled()
         return Disk.hex(hash.finalize()) == sha
     }
@@ -524,7 +526,14 @@ public final class Importer: @unchecked Sendable {
     /// reads back with the recorded SHA-256.
     private func deleteImported(_ items: [Item], _ record: Record, _ deleter: PhotoDeleter) throws {
         var safe: [Item] = [], unproven = 0, protected = 0
-        for item in items where item.hasOriginal && !item.unreadable {
+        let toCheck = items.filter { $0.hasOriginal && !$0.unreadable }
+        func count(_ done: Int, of total: Int, bytes: Int64) { progress.filesDone = done; progress.filesTotal = total; progress.bytesDone = bytes }
+        var checked: Int64 = 0
+        count(0, of: toCheck.count, bytes: 0)
+        progress.bytesTotal = toCheck.flatMap(\.files).map(\.size).reduce(0, +)
+        tell(force: true)
+        for (i, item) in toCheck.enumerated() {
+            defer { checked += item.files.map(\.size).reduce(0, +); count(i + 1, of: toCheck.count, bytes: checked); tell() }
             try checkCancelled()
             progress.currentName = (item.path as NSString).lastPathComponent
             tell()
@@ -543,11 +552,14 @@ public final class Importer: @unchecked Sendable {
         }
         if !safe.isEmpty {
             try checkCancelled()
+            let files = safe.flatMap(\.files)
             progress.currentName = ""
-            tell()
+            progress.phase = .deleting
+            count(0, of: files.count, bytes: 0)
+            tell(force: true)
             var failure: String?
-            do { try deleter.delete(safe.flatMap(\.files)) }
-            catch { failure = error.localizedDescription }
+            do { try deleter.delete(files) { [self] n in progress.filesDone = n; tell(); try checkCancelled() } }
+            catch { failure = (try? checkCancelled()) == nil ? "You stopped it." : error.localizedDescription }
             // Believe the phone's library, not the answer to the request.
             let ours = Set(safe.map(\.path))
             var left = ours.count

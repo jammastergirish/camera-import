@@ -59,9 +59,10 @@ public struct CardDeleter: PhotoDeleter {
     let root: URL
     public init(_ card: CardInfo) { root = card.root }
 
-    public func delete(_ files: [PhoneFile]) throws {
+    public func delete(_ files: [PhoneFile], done: @escaping (Int) throws -> Void) throws {
         var failed = 0
-        for f in files where f.path.hasPrefix("DCIM/") {
+        for (i, f) in files.enumerated() where f.path.hasPrefix("DCIM/") {
+            try done(i)
             let u = root.appendingPathComponent(f.path)
             guard Disk.size(u) == f.size, access(u.path, W_OK) == 0 else { failed += 1; continue }
             do { try FileManager.default.removeItem(at: u) } catch { failed += 1 }
