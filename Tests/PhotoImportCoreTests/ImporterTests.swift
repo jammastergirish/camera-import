@@ -1,5 +1,7 @@
 import Testing
 import Foundation
+import ImageIO
+import CoreGraphics
 import SQLite3
 @testable import PhotoImportCore
 
@@ -296,6 +298,91 @@ final class FakeDeleter: PhotoDeleter {
         f.extraAssets = ["DCIM/100APPLE/IMG_0002.HEIC"]
         let r = try f.run()
         #expect(r.complete); #expect(r.items == 2); #expect(r.onlyInCloud == 1)
+    }
+
+    // MARK: Camera cards
+
+    /// A card with real JPEGs on it that say they're from an EOS R3.
+    private func card(_ dir: URL, _ names: [String], model: String = "Canon EOS R3") throws -> CardInfo {
+        for (i, n) in names.enumerated() {
+            let u = dir.appendingPathComponent("DCIM/100EOSR3/" + n)
+            try FileManager.default.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
+            guard !n.hasSuffix(".WAV") else { try Fixture.random(300 + i).write(to: u); continue }
+            let c = CGContext(data: nil, width: 8 + i, height: 8, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                              bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+            let d = CGImageDestinationCreateWithURL(u as CFURL, "public.jpeg" as CFString, 1, nil)!
+            CGImageDestinationAddImage(d, c.makeImage()!, [kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFModel: model],
+                                                           kCGImagePropertyExifDictionary: [kCGImagePropertyExifBodySerialNumber: "0012"]] as CFDictionary)
+            #expect(CGImageDestinationFinalize(d))
+        }
+        return try #require(Cameras.from(folders: [(dir, "CFexpress")]).first?.cards.first)
+    }
+
+    private func run(_ c: CardInfo, _ f: Fixture, delete: Bool = false) throws -> ImportResult {
+        let camera = try #require(Cameras.from(folders: [(c.root, c.type)]).first)
+        return try Importer(phone: CardSource(c, camera: camera), folder: f.dest, dataFolder: f.data, deleter: delete ? CardDeleter(c) : nil).run()
+    }
+
+    @Test func recognisesACamerasCards() throws {
+        let f = try Fixture(), a = f.dir.appendingPathComponent("cf"), b = f.dir.appendingPathComponent("sd"), other = f.dir.appendingPathComponent("r5")
+        _ = try card(a, ["053A0001.JPG", "053A0002.JPG"]); _ = try card(b, ["053A0001.JPG"]); _ = try card(other, ["1.JPG"], model: "Canon EOS R5")
+        let cameras = Cameras.from(folders: [(b, "SD"), (a, "CFexpress"), (other, nil), (f.dir.appendingPathComponent("nothing"), nil)])
+        #expect(cameras.map(\.name) == ["Canon EOS R3", "Canon EOS R5"])
+        #expect(cameras[0].id == "camera:Canon EOS R3:12"); #expect(cameras[0].isCamera)
+        #expect(cameras[0].cards.map(\.type) == ["CFexpress", "SD"]); #expect(cameras[0].cards.map(\.photos) == [2, 1])
+    }
+
+    @Test func importsACardOnceEvenAfterATimeZoneChange() throws {
+        let f = try Fixture(), dir = f.dir.appendingPathComponent("cf")
+        let c = try card(dir, ["053A0001.CR3.JPG", "053A0002.JPG", "053A0002.WAV"])
+        let r = try run(c, f)
+        #expect(r.copied == 3); #expect(r.items == 2); #expect(r.complete); #expect(f.photos().count == 3)
+        #expect(f.saved("053A0002.WAV") == (try Data(contentsOf: dir.appendingPathComponent("DCIM/100EOSR3/053A0002.WAV"))))
+        for n in try FileManager.default.contentsOfDirectory(at: dir.appendingPathComponent("DCIM/100EOSR3"), includingPropertiesForKeys: nil) {
+            let m = try FileManager.default.attributesOfItem(atPath: n.path)[.modificationDate] as! Date
+            try FileManager.default.setAttributes([.modificationDate: m.addingTimeInterval(-8 * 3600)], ofItemAtPath: n.path)
+        }
+        #expect(try run(c, f).copied == 0); #expect(try run(c, f).inFolder == 3)
+    }
+
+    @Test func aBackupCardWithTheSamePhotosAddsNothing() throws {
+        let f = try Fixture(), a = f.dir.appendingPathComponent("cf"), b = f.dir.appendingPathComponent("sd")
+        let c = try card(a, ["053A0001.JPG", "053A0002.JPG"])
+        try FileManager.default.copyItem(at: a, to: b)
+        var total = try run(c, f)
+        total.add(try run(try #require(Cameras.from(folders: [(b, "SD")]).first?.cards.first), f))
+        #expect(total.copied == 2); #expect(total.inFolder == 2); #expect(total.complete); #expect(f.photos().count == 2)
+    }
+
+    @Test func deletesFromACardOnlyWhatMatchesExactly() throws {
+        let f = try Fixture(), dir = f.dir.appendingPathComponent("cf"), on = { dir.appendingPathComponent("DCIM/100EOSR3/" + $0) }
+        let c = try card(dir, ["053A0001.JPG", "053A0002.JPG", "053A0003.JPG", "053A0003.WAV", "053A0004.JPG"])
+        #expect(try run(c, f).copied == 5)
+        // A different photo with the same name, size and date as one already imported.
+        let date = try FileManager.default.attributesOfItem(atPath: on("053A0001.JPG").path)[.modificationDate]!
+        var d = try Data(contentsOf: on("053A0001.JPG")); d[d.count / 2] ^= 1
+        try d.write(to: on("053A0001.JPG")); try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: on("053A0001.JPG").path)
+        try Data("edited".utf8).write(to: f.dest.appendingPathComponent("053A0002.JPG"))    // the Mac's copy no longer matches
+        try FileManager.default.removeItem(at: f.dest.appendingPathComponent("053A0003.WAV")) // half of this photo is missing
+        let r = try run(c, f, delete: true)
+        let left = try FileManager.default.contentsOfDirectory(atPath: dir.appendingPathComponent("DCIM/100EOSR3").path).sorted()
+        #expect(left == ["053A0001.JPG", "053A0003.JPG", "053A0003.WAV"], "\(left)")
+        #expect(f.saved("053A0002_original.JPG") != nil, "kept the original before deleting it")
+        #expect(r.deleted == 2); #expect(r.deleteNote?.contains("2 were left on the camera") == true, "\(r.deleteNote ?? "")")
+    }
+
+    @Test func leavesProtectedPhotosOnTheCard() throws {
+        let f = try Fixture(), dir = f.dir.appendingPathComponent("cf"), c = try card(dir, ["053A0001.JPG", "053A0002.JPG"])
+        let p = dir.appendingPathComponent("DCIM/100EOSR3/053A0001.JPG").path
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: p)
+        defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: p) }
+        let r = try run(c, f, delete: true)
+        #expect(r.deleted == 1); #expect(FileManager.default.fileExists(atPath: p)); #expect(r.deleteNote?.contains("protected") == true)
+    }
+
+    @Test func worksOutTheCardTypeFromTheReader() {
+        #expect(Cameras.type(from: "USB ProGrade CFexpress Reader") == "CFexpress"); #expect(Cameras.type(from: "Secure Digital Built In SDXC Reader") == "SD")
+        #expect(Cameras.type(from: "USB Dual CFexpress SD Reader") == nil); #expect(Cameras.type(from: "USB Mass Storage Device") == nil)
     }
 
     // MARK: Several phones

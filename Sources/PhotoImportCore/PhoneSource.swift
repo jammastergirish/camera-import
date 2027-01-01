@@ -34,9 +34,9 @@ public enum PhoneError: LocalizedError, Equatable {
 
     public var errorDescription: String? {
         switch self {
-        case .notFound(let p): return "\(p) isn't on the phone any more"
-        case .refused(let p): return "the phone refused access to \(p)"
-        case .disconnected: return "The phone disconnected. Everything copied so far is safe; reconnect it and import again to carry on."
+        case .notFound(let p): return "\(p) isn't there any more"
+        case .refused(let p): return "access to \(p) was refused"
+        case .disconnected: return "It disconnected. Everything copied so far is safe; reconnect it and import again to carry on."
         case .locked: return "The phone is locked. Unlock it and try again."
         case .notTrusted: return "Unlock the phone, tap Trust when it asks, then try again."
         case .failed(let m): return m
@@ -58,6 +58,15 @@ public protocol PhoneSource: AnyObject {
     func read(_ path: String, _ piece: (UnsafeRawBufferPointer) throws -> Void) throws
     /// False once the connection is gone, so one bad file can be told from a pulled cable.
     func isConnected() -> Bool
+    /// "phone" or "camera", for messages.
+    var kind: String { get }
+    /// A path for each photo and video, or nil if the Photos database has the list.
+    func library() throws -> [String]?
+}
+
+public extension PhoneSource {
+    var kind: String { "phone" }
+    func library() throws -> [String]? { nil }
 }
 
 /// A folder on this Mac with the same layout as a phone.
@@ -93,6 +102,7 @@ public final class FolderPhone: PhoneSource {
     public func read(_ path: String, _ piece: (UnsafeRawBufferPointer) throws -> Void) throws {
         let h = try FileHandle(forReadingFrom: root.appendingPathComponent(path))
         defer { try? h.close() }
+        _ = fcntl(h.fileDescriptor, F_NOCACHE, 1)
         while let d = try h.read(upToCount: 1 << 20), !d.isEmpty { try d.withUnsafeBytes(piece) }
     }
 

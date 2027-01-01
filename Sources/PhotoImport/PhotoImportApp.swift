@@ -12,7 +12,7 @@ struct PhotoImportApp: App {
     }
 
     var body: some Scene {
-        Window("iOS Photo Import", id: "home") {
+        Window("Photo Import", id: "home") {
             HomeView()
                 .environmentObject(state)
                 .onAppear { appDelegate.state = state }

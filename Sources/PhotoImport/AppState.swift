@@ -36,6 +36,14 @@ final class AppState: ObservableObject {
     @Published private var mainPhone = AppState.store.string(forKey: "mainPhone") {
         didSet { AppState.store.set(mainPhone, forKey: "mainPhone") }
     }
+    /// Cards that have been ticked or unticked, as "camera ID/card type".
+    @Published private var cardChoices = AppState.store.dictionary(forKey: "cards") as? [String: Bool] ?? [:] {
+        didSet { AppState.store.set(cardChoices, forKey: "cards") }
+    }
+    /// What sort of card each one is, where the Mac couldn't tell and had to ask.
+    @Published private var cardTypes = AppState.store.dictionary(forKey: "cardTypes") as? [String: String] ?? [:] {
+        didSet { AppState.store.set(cardTypes, forKey: "cardTypes") }
+    }
     /// The name of each phone's folder.
     private var folderNames = AppState.store.dictionary(forKey: "folderNames") as? [String: String] ?? [:] {
         didSet { if folderNames != oldValue { AppState.store.set(folderNames, forKey: "folderNames") } }
@@ -87,7 +95,7 @@ final class AppState: ObservableObject {
     init() {
         let saved = AppState.store.string(forKey: "folder").map { URL(fileURLWithPath: $0, isDirectory: true) }
         folder = saved ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Pictures/Imported from iOS", isDirectory: true)
-        // Developer check: `open -n iOSPhotoImport.app --args -demoPhone <folder> -demoDestination <folder>`
+        // Developer check: `open -n PhotoImport.app --args -demoPhone <folder> -demoDestination <folder>`
         // imports from a folder on this Mac instead of a phone. `-demoWiFi YES`
         // pretends it's on Wi-Fi, and `-checkEvery 5` looks for new photos more often.
         if let source = AppState.store.string(forKey: "demoPhone"),
@@ -102,6 +110,11 @@ final class AppState: ObservableObject {
                 found.append(PhoneInfo(id: "demo2", name: AppState.store.string(forKey: "demoName2") ?? "Second test folder",
                                        byCable: !AppState.store.bool(forKey: "demo2WiFi")))
             }
+            // `-demoCard` and `-demoCard2` are folders laid out like a camera's cards.
+            let cards = [("demoCard", "CFexpress"), ("demoCard2", "SD")].compactMap { key, type in
+                AppState.store.string(forKey: key).map { (URL(fileURLWithPath: $0, isDirectory: true), AppState.store.bool(forKey: "demoUnknown") ? nil : type as String?) }
+            }
+            found += Cameras.from(folders: cards)
             demoFolders = folders
             phones = found
             noteMainPhone()
@@ -140,15 +153,38 @@ final class AppState: ObservableObject {
     var isChecking: Bool { checkingID != nil && checkingID == phone?.id }
 
     private func noteMainPhone() {
+        let phones = phones.filter { !$0.isCamera }
         guard mainPhone == nil, !phones.isEmpty else { return }
         // With several to choose from, leave Delete off for all of them.
         mainPhone = PhoneFolders.firstPhone(dataFolder: dataFolder) ?? (phones.count == 1 ? phones[0].id : "")
     }
 
+    // MARK: Cards
+
+    func type(of c: CardInfo) -> String? { c.type ?? cardTypes[c.id] }
+    func setType(of c: CardInfo, _ type: String) { cardTypes[c.id] = type }
+
+    /// The faster type of card starts ticked. The SD card in a camera that takes
+    /// both starts unticked, as it's usually the backup.
+    func isOn(_ c: CardInfo, in camera: PhoneInfo) -> Bool {
+        guard let type = type(of: c) else { return false }
+        if let chosen = cardChoices[camera.id + "/" + type] { return chosen }
+        if type == "SD" && Cameras.takeBoth.contains(camera.name) { return false }
+        return type == camera.cards.compactMap(self.type).sorted().first
+    }
+    func usesCard(_ c: CardInfo, in camera: PhoneInfo) -> Binding<Bool> {
+        Binding(get: { self.isOn(c, in: camera) }, set: { on in
+            guard let type = self.type(of: c) else { return }
+            self.cardChoices[camera.id + "/" + type] = on
+        })
+    }
+    /// Whether there's anything to import from.
+    var isReady: Bool { phone.map { p in !p.isCamera || p.cards.contains { isOn($0, in: p) } } ?? false }
+
     /// Where a phone's photos go: a folder named after it, in `folder`. Nil if
     /// the phone hasn't said what it's called.
     private func folder(for p: PhoneInfo) -> URL? {
-        if p.nameKnown { folderNames[p.id] = PhoneFolders.name(for: p.name, id: p.id, taken: folderNames) }
+        if p.nameKnown { folderNames[p.id] = PhoneFolders.name(for: p.isCamera ? p.name.replacing(#/^Canon (?=EOS)/#, with: "") : p.name, id: p.id, taken: folderNames) }
         return folderNames[p.id].map { folder.appendingPathComponent($0, isDirectory: true) }
     }
 
@@ -156,7 +192,7 @@ final class AppState: ObservableObject {
         while !Task.isCancelled {
             if !isBusy {
                 if demoFolders.isEmpty {
-                    let now = await Task.detached(priority: .utility) { AFCPhone.available() }.value
+                    let now = await Task.detached(priority: .utility) { AFCPhone.available() + Cameras.available() }.value
                     if now != phones && !isBusy { phones = now; noteMainPhone() }
                 }
                 for p in phones where autoCopy && catalogsLoaded && !p.byCable && !isBusy && Date() >= watches[p.id, default: Watch()].next {
@@ -250,7 +286,7 @@ final class AppState: ObservableObject {
     // MARK: Importing
 
     func toggle() {
-        if isBusy { stop() } else if isWatching { checkNow() } else if let phone { start(phone) }
+        if isBusy { stop() } else if isWatching { checkNow() } else if let phone, isReady { start(phone) }
     }
 
     /// An automatic import only ever copies.
@@ -271,7 +307,9 @@ final class AppState: ObservableObject {
         bytesPerSecond = 0
         keepAwake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Importing photos")
         let demo = demoFolders[phone.id], dataFolder = dataFolder
-        nonisolated(unsafe) let deleter: PhotoDeleter? = willDelete && !automatic && demo == nil ? ImageCaptureDeleter(phone) : nil
+        let cards = phone.cards.filter { isOn($0, in: phone) }
+        let deleting = willDelete && !automatic
+        nonisolated(unsafe) let deleter: PhotoDeleter? = deleting && demo == nil && !phone.isCamera ? ImageCaptureDeleter(phone) : nil
         notDeleting = willDelete || automatic ? nil : onWiFi
             ? "Nothing was deleted, because the \(kind) is on Wi-Fi. To delete, plug it in and import again."
             : "Nothing was deleted, because Delete wasn't ticked. To delete, tick it and import again."
@@ -280,13 +318,19 @@ final class AppState: ObservableObject {
         // The phone calls block, so they get a thread of their own.
         let thread = Thread { [weak self] in
             let outcome: Result<ImportResult, Error> = Result {
-                let source = try Self.open(phone, demo)
-                let importer = Importer(phone: source, folder: folder, dataFolder: dataFolder, again: again,
-                                        deleter: deleter, skipping: skipping) { p in
-                    DispatchQueue.main.async { self?.update(p) }
+                let sources: [(PhoneSource, PhotoDeleter?)] = try phone.isCamera
+                    ? cards.map { (CardSource($0, camera: phone), deleting ? CardDeleter($0) : nil) }
+                    : [(Self.open(phone, demo), deleter)]
+                var total = ImportResult()
+                for (source, deleter) in sources where !total.cancelled {
+                    let importer = Importer(phone: source, folder: folder, dataFolder: dataFolder, again: again,
+                                            deleter: deleter, skipping: skipping) { p in
+                        DispatchQueue.main.async { self?.update(p) }
+                    }
+                    DispatchQueue.main.sync { self?.began(importer) }
+                    total.add(try importer.run())
                 }
-                DispatchQueue.main.sync { self?.began(importer) }
-                return try importer.run()
+                return total
             }
             DispatchQueue.main.async { self?.ended(outcome) }
         }
@@ -321,6 +365,7 @@ final class AppState: ObservableObject {
         let id = active?.id ?? ""
         var w = watches[id] ?? Watch()
         importer = nil
+        Cameras.forget()
         keepAwake.map(ProcessInfo.processInfo.endActivity)
         keepAwake = nil
         switch outcome {

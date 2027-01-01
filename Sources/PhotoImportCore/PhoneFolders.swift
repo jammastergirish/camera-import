@@ -20,6 +20,6 @@ public enum PhoneFolders {
     public static func firstPhone(dataFolder: URL) -> String? {
         guard let text = try? String(contentsOf: dataFolder.appendingPathComponent(Record.fileName), encoding: .utf8) else { return nil }
         let lines = text.split(separator: "\n").dropFirst()
-        return lines.lazy.map { $0.split(separator: "\t", omittingEmptySubsequences: false) }.first { $0.count == 7 }.map { String($0[1]) }
+        return lines.lazy.map { $0.split(separator: "\t", omittingEmptySubsequences: false) }.first { $0.count == 7 && !$0[1].hasPrefix(Cameras.idPrefix) }.map { String($0[1]) }
     }
 }

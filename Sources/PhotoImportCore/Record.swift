@@ -55,7 +55,12 @@ final class Record {
     }
 
     private static func key(_ file: PhoneFile, _ device: String) -> String {
-        let modified = file.modified.map { String(Int64(($0.timeIntervalSince1970 * 1000).rounded())) } ?? ""
+        var modified = file.modified.map { String(Int64(($0.timeIntervalSince1970 * 1000).rounded())) } ?? ""
+        if device.hasPrefix(Cameras.idPrefix), let m = file.modified {
+            // Cards store local time, to 2 seconds, so the same file's date moves when
+            // the Mac changes time zone. Zones are multiples of 15 minutes apart.
+            modified = String(Int64(m.timeIntervalSince1970.rounded(.down)) % 900 / 2)
+        }
         return [device, file.path, String(file.size), modified].joined(separator: "\t")
     }
 

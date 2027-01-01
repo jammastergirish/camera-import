@@ -10,9 +10,8 @@ struct HomeView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // GraphiteEmber's WindowTitleBar, without its status badge, and with
-            // a small i in iOS, which MonoLabel would capitalise.
-            Text("iOS PHOTO IMPORT")
+            // GraphiteEmber's WindowTitleBar, without its status badge.
+            Text("PHOTO IMPORT")
                 .font(.mono(12, weight: .medium))
                 .tracking(0.8)
                 .foregroundStyle(Theme.textPrimary)
@@ -48,34 +47,77 @@ struct HomeView: View {
 
     // MARK: Phone
 
+    /// Every phone and camera that's connected, each camera with its cards.
     private var phoneCard: some View {
-        HStack(spacing: 10) {
-            Image(systemName: state.phone == nil ? "iphone.slash" : state.kind == "iPad" ? "ipad" : "iphone")
-                .font(.system(size: 17))
-                .foregroundStyle(state.phone == nil ? Theme.textTertiary : Theme.emberText)
-                .frame(width: 20)
-            if state.phones.count > 1 {
-                OptionMenu(options: state.phones.map { .init($0.id, $0.name) },
-                           selection: Binding(get: { state.phone?.id ?? "" }, set: { state.selectedID = $0 }),
-                           disabled: state.isBusy)
-            } else {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(state.phone?.name ?? "No iPhone or iPad found").font(.system(size: 13)).foregroundStyle(Theme.textPrimary)
-                    if state.phone == nil {
-                        Text("Plug it in, unlock it, and tap Trust if it asks.")
-                            .font(.system(size: 11)).foregroundStyle(Theme.textTertiary)
+        VStack(alignment: .leading, spacing: 0) {
+            if state.phones.isEmpty {
+                HStack(spacing: 10) {
+                    icon("iphone.slash", dim: true)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("No phone, iPad or camera card found").font(.system(size: 13)).foregroundStyle(Theme.textPrimary)
+                        Text("Plug a phone in, unlock it, and tap Trust if it asks. Or put a card in a reader.")
+                            .font(.system(size: 11)).foregroundStyle(Theme.textTertiary).fixedSize(horizontal: false, vertical: true)
                     }
                 }
+                .padding(.vertical, 10)
             }
-            Spacer(minLength: 8)
-            if let p = state.phone {
-                Text(p.byCable ? "Cable" : "Wi-Fi").font(.mono(11)).foregroundStyle(Theme.monoFaint)
+            ForEach(Array(state.phones.enumerated()), id: \.element.id) { i, p in
+                if i > 0 { Divider().overlay(Theme.divider) }
+                deviceRow(p)
+                ForEach(p.cards) { cardRow($0, in: p) }
+                if !p.cards.isEmpty { Spacer().frame(height: 8) }
             }
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.cardBG, in: RoundedRectangle(cornerRadius: 9))
         .overlay(RoundedRectangle(cornerRadius: 9).stroke(Theme.fieldBorder, lineWidth: 1))
+        .disabled(state.isBusy)
+    }
+
+    private func icon(_ name: String, dim: Bool) -> some View {
+        Image(systemName: name).font(.system(size: 16))
+            .foregroundStyle(dim ? Theme.textTertiary : Theme.emberText).frame(width: 22)
+    }
+
+    /// Click one to import from it. The settings below are for that one.
+    private func deviceRow(_ p: PhoneInfo) -> some View {
+        let chosen = p.id == state.phone?.id, several = state.phones.count > 1
+        return Button { state.selectedID = p.id } label: {
+            HStack(spacing: 10) {
+                icon(p.isCamera ? "camera" : p.kind == "iPad" ? "ipad" : "iphone", dim: !chosen)
+                Text(p.name).font(.system(size: 13, weight: several && chosen ? .semibold : .regular))
+                    .foregroundStyle(chosen ? Theme.textPrimary : Theme.textSecondary).lineLimit(1)
+                Spacer(minLength: 8)
+                Text(p.isCamera ? "Card reader" : p.byCable ? "Cable" : "Wi-Fi").font(.mono(11)).foregroundStyle(Theme.monoFaint)
+                if several {
+                    Image(systemName: chosen ? "largecircle.fill.circle" : "circle").font(.system(size: 13))
+                        .foregroundStyle(chosen ? Theme.ember : Theme.textTertiary)
+                }
+            }
+            .padding(.vertical, 10)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+
+    private func cardRow(_ c: CardInfo, in p: PhoneInfo) -> some View {
+        HStack(spacing: 8) {
+            if let type = state.type(of: c) {
+                Toggle(type, isOn: state.usesCard(c, in: p)).toggleStyle(EmberCheckboxStyle(fontSize: 12))
+            } else {
+                Text("Which card is this?").font(.system(size: 12)).foregroundStyle(Theme.textPrimary)
+                ForEach(["CFexpress", "SD"], id: \.self) { t in
+                    Button(t) { state.setType(of: c, t) }.buttonStyle(EmberLinkButtonStyle())
+                }
+            }
+            Spacer(minLength: 8)
+            Text("\(c.photos.formatted()) \(c.photos == 1 ? "photo" : "photos")").font(.mono(11)).foregroundStyle(Theme.monoFaint)
+        }
+        .padding(.leading, 32)
+        .padding(.vertical, 4)
+        .help(c.volume)
     }
 
     // MARK: Options
@@ -130,6 +172,9 @@ struct HomeView: View {
     private var deleteHint: String? {
         if state.onWiFi { return "Apple only allows deleting by cable. Plug the \(state.kind) in to delete." }
         guard state.deleteAfter else { return nil }
+        if state.phone?.isCamera == true {
+            return "Permanent. Only from ticked cards, and only photos with an identical copy on this Mac."
+        }
         return "Permanent: they skip Recently Deleted. Only photos with an identical copy on this Mac are deleted."
     }
 
@@ -159,7 +204,7 @@ struct HomeView: View {
     private var banner: some View {
         HStack(spacing: 16) {
             ImportButton(importing: state.isBusy, waiting: state.status == .stopping || state.isChecking && !state.isBusy,
-                         enabled: state.phone != nil || state.isBusy, checks: state.isWatching, title: action) {
+                         enabled: state.isReady || state.isBusy, checks: state.isWatching, title: action) {
                 state.toggle()
             }
             .keyboardShortcut("i", modifiers: .command)
@@ -189,7 +234,7 @@ struct HomeView: View {
         // The whole panel works as the button, except that only the round
         // button stops an import.
         .contentShape(Rectangle())
-        .onTapGesture { if !state.isBusy && !state.isChecking && state.phone != nil { state.toggle() } }
+        .onTapGesture { if !state.isBusy && !state.isChecking && state.isReady { state.toggle() } }
     }
 
     private var fraction: Double {
@@ -226,8 +271,8 @@ struct HomeView: View {
         }
         if state.status == .stopping { return "Stopping…" }
         switch p.phase {
-        case .listing: return p.filesFound == 0 ? "Unlock the phone if it's locked" : "files found so far"
-        case .deleting: return "Keep the \(state.kind) unlocked"
+        case .listing: return p.filesFound == 0 ? "\(state.phone?.isCamera == true ? "Reading the card" : "Unlock the phone if it's locked")" : "files found so far"
+        case .deleting: return state.phone?.isCamera == true ? "Leave the card in" : "Keep the \(state.kind) unlocked"
         case .copying:
             guard state.bytesPerSecond > 0, p.bytesTotal > p.bytesDone else { return p.currentName }
             let left = Double(p.bytesTotal - p.bytesDone) / state.bytesPerSecond

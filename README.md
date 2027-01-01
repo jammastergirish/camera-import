@@ -1,10 +1,11 @@
-# iOS Photo Import
+# Photo Import
 
-A Mac app that copies every photo and video in an iPhone's or iPad's library to one
-folder, exactly as the phone stores them, checks each copy, and can then delete
-them from the phone. It doesn't use Photos or iCloud.
+A Mac app that copies every photo and video from an iPhone, an iPad or a camera's card
+to one folder, exactly as they're stored, checks each copy, and can then delete them
+from the phone or card. It doesn't use Photos or iCloud.
 
-Works by cable or Wi-Fi. Deleting needs a cable.
+Phones work by cable or Wi-Fi, but deleting needs a cable. Cameras work through a card
+reader.
 
 **[Download for macOS](https://github.com/jammastergirish/ios-photo-import/releases/latest)**
 (macOS 26 or later, Apple Silicon)
@@ -56,6 +57,26 @@ only copies, and never deletes. It pauses while the phone is on a cable.
 A sleeping phone may not answer. The app then tries again every minute, so photos
 can arrive late. **Check now**, the round button, looks straight away. Closing the
 window leaves it running; choose Quit to stop it.
+
+## Cameras
+
+Put a card in a reader, and its camera appears in the list with its cards underneath.
+The app takes the camera's name from the photos.
+
+- **Tick the cards to import from.** An unticked card is never copied from or deleted
+  from. In a camera that takes both CFexpress and SD, the SD card starts unticked,
+  because it's usually the backup.
+- **If the reader doesn't say what sort of card it is,** the app asks once and remembers
+  until the card is formatted.
+- **Everything in the card's `DCIM` folder is copied:** RAW files, JPEGs, videos and
+  voice memos. They go in a folder named after the camera, such as `EOS R3`. Makers who
+  keep videos outside `DCIM`, such as Sony, need those copied by hand.
+- **Delete starts unticked.** A photo is deleted only if the file on the card, read again
+  right then, has the same SHA-256 as the copy on this Mac. Photos protected in the
+  camera stay on the card.
+
+Only tried with sample cards so far. Canon cameras over Wi-Fi are next:
+[how to set one up](docs/canon-wifi.md).
 
 ## More than one phone
 
@@ -120,10 +141,11 @@ To try it without a phone, use a folder laid out like one, with `DCIM` and
 `PhotoData/Photos.sqlite`:
 
 ```bash
-open -n build/iOSPhotoImport.app --args -demoPhone <folder> -demoDestination <folder>
+open -n build/PhotoImport.app --args -demoPhone <folder> -demoDestination <folder>
 ```
 
-Add `-demoWiFi YES` to pretend it's on Wi-Fi, and `-checkEvery 5` to look for new
+Add `-demoCard <folder>` and `-demoCard2 <folder>` for a camera with a CFexpress and an SD
+card, each folder with a `DCIM` inside. Add `-demoWiFi YES` to pretend it's on Wi-Fi, and `-checkEvery 5` to look for new
 photos every 5 seconds. `-demoPhone2`, `-demoName2` and `-demo2WiFi` add another phone.
 
 The look and the build scripts come from
@@ -136,7 +158,7 @@ SIGN_ID="Developer ID Application: Your Name (TEAMID)" NOTARY_PROFILE="OneTapNot
 ```
 
 This signs the app, has Apple notarize it, and makes
-`build/iOSPhotoImport-<version>.dmg` and a copy without the version in its name.
+`build/PhotoImport-<version>.dmg` and a copy without the version in its name.
 Upload both to GitHub Releases. The website is the single page in `www/`.
 
 ## License

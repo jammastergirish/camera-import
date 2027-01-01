@@ -6,6 +6,9 @@ public struct PhoneInfo: Identifiable, Hashable, Sendable {
     public let name: String
     public let kind: String          // "iPhone" or "iPad"
     public let byCable: Bool
+    /// For a camera, its cards. Empty for a phone.
+    public var cards: [CardInfo] = []
+    public var isCamera: Bool { id.hasPrefix(Cameras.idPrefix) }
     public let nameKnown: Bool       // false if it hasn't said what it's called yet
 
     public init(id: String, name: String, kind: String = "iPhone", byCable: Bool, nameKnown: Bool = true) {

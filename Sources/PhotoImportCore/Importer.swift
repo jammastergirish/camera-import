@@ -38,6 +38,19 @@ public struct ImportResult: Sendable {
     public var deleted = 0           // photos no longer in the phone's library
     /// Why photos that should have been deleted weren't.
     public var deleteNote: String?
+
+    public init() {}
+
+    /// Adds the result of another card in the same camera.
+    public mutating func add(_ r: ImportResult) {
+        items += r.items; onPhone += r.onPhone; onPhoneBytes += r.onPhoneBytes
+        copied += r.copied; copiedBytes += r.copiedBytes
+        inFolder += r.inFolder; inLightroom += r.inLightroom; moved += r.moved
+        problems += r.problems.filter { !problems.contains($0) }
+        onlyInCloud += r.onlyInCloud; deleted += r.deleted
+        cancelled = cancelled || r.cancelled
+        if let n = r.deleteNote { deleteNote = [deleteNote, n].compactMap { $0 }.joined(separator: " ") }
+    }
     public var cancelled = false
 
     /// True only if every file in the phone's library has been copied and checked, now or before.
@@ -106,7 +119,7 @@ public final class Importer: @unchecked Sendable {
         defer { try? fm.removeItem(at: staging) }
 
         do {
-            let items = try findFiles(readDatabase().library)
+            let items = try findFiles(library())
             progress.bytesDone = 0
             let found = items.flatMap(\.files)
             result.items = items.count
@@ -154,7 +167,7 @@ public final class Importer: @unchecked Sendable {
         defer { try? fm.removeItem(at: staging) }
         let record = try Record(folder: dataRoot, readOnly: true)
         let new = { (files: [PhoneFile]) in files.filter { self.whereabouts($0, record) == nil } }
-        let missing = new(try findFiles(readDatabase().library).flatMap(\.files))
+        let missing = new(try findFiles(library()).flatMap(\.files))
         guard !missing.isEmpty else { return 0 }
         try searchLightroom(missing)
         return new(missing).count
@@ -327,14 +340,14 @@ public final class Importer: @unchecked Sendable {
             try out.synchronize()
         }
         guard got == before.size else {
-            throw PhoneError.failed("the phone says it has \(before.size) bytes but sent \(got)")
+            throw PhoneError.failed("the \(phone.kind) says it has \(before.size) bytes but sent \(got)")
         }
         guard case .file(let after) = try phone.item(path), after == before else {
-            throw PhoneError.failed("the file changed on the phone while it was being copied")
+            throw PhoneError.failed("the file changed on the \(phone.kind) while it was being copied")
         }
         let arrived = Disk.hex(hash.finalize())
         guard try Disk.sha256(url) == arrived else {
-            throw PhoneError.failed("what was read back from the disk isn't what the phone sent")
+            throw PhoneError.failed("what was read back from the disk isn't what the \(phone.kind) sent")
         }
         ok = true
         return Staged(file: before, url: url, sha256: arrived)
@@ -437,6 +450,8 @@ public final class Importer: @unchecked Sendable {
 
     // MARK: The phone's library
 
+    private func library() throws -> [String] { try phone.library() ?? readDatabase().library }
+
     /// Takes a copy of the phone's Photos database and reads it. The phone may
     /// be writing to it, so if the copy doesn't hold together, takes another.
     private func readDatabase() throws -> PhotosDatabase {
@@ -462,6 +477,15 @@ public final class Importer: @unchecked Sendable {
 
     // MARK: Deleting
 
+    /// Cameras reuse names, and a card can be written to by anything, so the file
+    /// on the card is read again. A phone's date and size are enough.
+    private func isStill(_ f: PhoneFile, _ sha: String) throws -> Bool {
+        guard phone.kind == "camera" else { return true }
+        var hash = SHA256()
+        try phone.read(f.path) { try checkCancelled(); hash.update(bufferPointer: $0) }
+        return Disk.hex(hash.finalize()) == sha
+    }
+
     /// Whether this Mac has, right now, an identical copy of a file that's
     /// unchanged on the phone: where the app put it, or where Lightroom keeps it.
     private func isProven(_ f: PhoneFile, _ record: Record) throws -> Bool {
@@ -469,7 +493,7 @@ public final class Importer: @unchecked Sendable {
         let entry = record.entry(f, device: phone.id)
         if let entry {
             let url = URL(fileURLWithPath: entry.path)
-            if Disk.size(url) == f.size, try Disk.sha256(url) == entry.sha256 { return true }
+            if Disk.size(url) == f.size, try Disk.sha256(url) == entry.sha256 { return try isStill(f, entry.sha256) }
         }
         let candidates = (inLightroom(f) + [root.appendingPathComponent(Filing.name(f)!)]).filter { Disk.size($0) == f.size }
         guard !candidates.isEmpty else { return false }
@@ -480,7 +504,7 @@ public final class Importer: @unchecked Sendable {
             try? FileManager.default.removeItem(at: s.url)
             sha = s.sha256
         }
-        guard let match = try candidates.first(where: { try Disk.sha256($0) == sha }) else { return false }
+        guard let match = try candidates.first(where: { try Disk.sha256($0) == sha }), try isStill(f, sha) else { return false }
         try record.add(f, device: phone.id, .init(sha256: sha, path: match.path))
         return true
     }
@@ -498,12 +522,12 @@ public final class Importer: @unchecked Sendable {
                 if try item.files.allSatisfy({ try isProven($0, record) }) { safe.append(item) } else { unproven += 1 }
             } catch {
                 try rethrowIfFatal(error)
-                problem(item.path, PhoneError.failed("not deleted from the phone: \(error.localizedDescription)"))
+                problem(item.path, PhoneError.failed("not deleted from the \(phone.kind): \(error.localizedDescription)"))
             }
         }
         var notes: [String] = []
         if unproven > 0 {
-            notes.append("\(unproven) \(unproven == 1 ? "was" : "were") left on the phone, because no identical copy could be found on this Mac to check against.")
+            notes.append("\(unproven) \(unproven == 1 ? "was" : "were") left on the \(phone.kind), because no identical copy could be found on this Mac to check against.")
         }
         if !safe.isEmpty {
             try checkCancelled()
@@ -515,11 +539,11 @@ public final class Importer: @unchecked Sendable {
             var left = ours.count
             for attempt in 0..<5 {
                 if attempt > 0 { Thread.sleep(forTimeInterval: 1) }
-                left = try readDatabase().library.filter(ours.contains).count
+                left = try library().filter(ours.contains).count
                 if left == 0 || failure != nil { break }
             }
             result.deleted = ours.count - left
-            if left > 0 { notes.append("\(left) couldn't be deleted from the phone. " + (failure ?? "The phone still lists \(left == 1 ? "it" : "them") in its library.")) }
+            if left > 0 { notes.append("\(left) couldn't be deleted from the \(phone.kind). " + (failure ?? "The \(phone.kind) still lists \(left == 1 ? "it" : "them") in its library.")) }
         }
         result.deleteNote = notes.isEmpty ? nil : notes.joined(separator: " ")
     }
