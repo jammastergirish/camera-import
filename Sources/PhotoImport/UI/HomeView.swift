@@ -52,7 +52,7 @@ struct HomeView: View {
     /// Every phone and camera that's connected, each camera with its cards.
     private var phoneCard: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if state.phones.isEmpty {
+            if state.phones.isEmpty && state.missing.isEmpty {
                 HStack(spacing: 10) {
                     icon("iphone.slash", dim: true)
                     VStack(alignment: .leading, spacing: 1) {
@@ -70,9 +70,9 @@ struct HomeView: View {
                 if p.needsPassword { loginRow(p) } else if p.isCamera && p.cards.isEmpty { note("Waiting for it to list its cards…") }
                 if p.isCamera { Spacer().frame(height: 8) }
             }
-            ForEach(state.missingCameras, id: \.self) { id in
-                Divider().overlay(Theme.divider)
-                missingRow(id)
+            ForEach(Array(state.missing.enumerated()), id: \.element.id) { i, m in
+                if i > 0 || !state.phones.isEmpty { Divider().overlay(Theme.divider) }
+                missingRow(m)
             }
         }
         .padding(.horizontal, 12)
@@ -109,19 +109,19 @@ struct HomeView: View {
         .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 
-    private func missingRow(_ id: String) -> some View {
+    private func missingRow(_ m: AppState.Missing) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 10) {
-                icon("camera", dim: true)
-                Text(Cameras.model(of: id)).font(.system(size: 13)).foregroundStyle(Theme.textTertiary).lineLimit(1)
+                icon(m.kind == "camera" ? "camera" : m.kind == "iPad" ? "ipad" : "iphone", dim: true)
+                Text(m.name).font(.system(size: 13)).foregroundStyle(Theme.textTertiary).lineLimit(1)
                 Spacer(minLength: 8)
                 Text("Not connected").font(.mono(11)).foregroundStyle(Theme.monoFaint)
             }
-            note("Turn it on, then choose Connect in its Camera Control API menu.")
+            note(m.hint)
         }
         .padding(.vertical, 10)
         .contentShape(Rectangle())
-        .contextMenu { Button("Forget This Camera") { state.forget(id) } }
+        .contextMenu { Button("Forget This \(m.kind == "camera" ? "Camera" : m.kind)") { state.forget(m.id) } }
     }
 
     private func note(_ text: String) -> some View {

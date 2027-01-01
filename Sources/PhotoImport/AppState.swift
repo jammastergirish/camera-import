@@ -227,15 +227,32 @@ final class AppState: ObservableObject {
         }
     }
 
-    /// Cameras imported from over Wi-Fi before that aren't here now.
-    var missingCameras: [String] {
-        knownCameras.filter { id in
-            // One that's still connecting hasn't given its full ID yet.
-            !phones.contains { $0.id == id || $0.isCamera && !$0.nameKnown && $0.name == Cameras.model(of: id) }
-        }.sorted()
+    /// Everything that's been imported from, by ID: "iPhone", "iPad" or "camera", a
+    /// tab, and its name. Before this was kept, the folder names say which those were.
+    @Published private var remembered = AppState.store.dictionary(forKey: "remembered") as? [String: String]
+        ?? (AppState.store.dictionary(forKey: "folderNames") as? [String: String] ?? [:]).reduce(into: [:]) { all, f in
+            let isCamera = f.key.hasPrefix("camera:")
+            all[f.key] = isCamera ? "camera\t" + Cameras.model(of: f.key) : "iPhone\t" + f.value
+        } {
+        didSet { AppState.store.set(remembered, forKey: "remembered") }
     }
-    /// It won't be listed or copied from by itself until it's imported from again.
-    func forget(_ camera: String) { knownCameras.remove(camera) }
+
+    struct Missing: Identifiable { let id, kind, name, hint: String }
+
+    /// The ones that aren't here now.
+    var missing: [Missing] {
+        remembered.compactMap { id, about in
+            let parts = about.split(separator: "\t", maxSplits: 1).map(String.init)
+            // A camera that's still connecting hasn't given its full ID yet.
+            guard parts.count == 2, !phones.contains(where: { $0.id == id || $0.isCamera && !$0.nameKnown && $0.name == parts[1] }) else { return nil }
+            let hint = parts[0] != "camera" ? "Plug it in, or unlock it on the same Wi-Fi."
+                : knownCameras.contains(id) ? "Turn it on, then choose Connect in its Camera Control API menu." : "Put its card in a reader."
+            return Missing(id: id, kind: parts[0], name: parts[1], hint: hint)
+        }.sorted { ($0.name, $0.id) < ($1.name, $1.id) }
+    }
+    /// It won't be listed while it's away until it's imported from again. Nor will a
+    /// camera be copied from by itself. What's been imported is still remembered.
+    func forget(_ id: String) { remembered[id] = nil; knownCameras.remove(id) }
 
     private func lookForDevices() async {
         let demo = demoFolders.isEmpty ? nil : demoPhones
@@ -372,6 +389,7 @@ final class AppState: ObservableObject {
         }
         active = phone
         if phone.isCamera && !automatic && !phone.byCable { knownCameras.insert(phone.id) }
+        if phone.nameKnown { remembered[phone.id] = phone.kind + "\t" + phone.name }
         isAutomatic = automatic
         status = .opening
         lastID = phone.id

@@ -121,8 +121,6 @@ once by hand.
   new photos by itself. With Delete ticked, the button says **Import and delete**.
 - **Files are deleted one at a time.** Just before each one, the app asks the camera again
   whether it's protected and whether its size and date are the same.
-- **A camera that drops off the Wi-Fi stays in the list** as "Not connected". Right-click it
-  to forget it.
 
 Copying has been tried with an EOS R3 over Wi-Fi. Deleting over Wi-Fi has only been tried
 with a pretend camera. Card readers have only been tried with sample cards.
@@ -135,6 +133,9 @@ Finder. Every phone that's connected is in the list at the top of the window, an
 automatic copying looks at all of them.
 
 If you rename a phone, its new photos go to a folder with the new name.
+
+Phones and cameras you've imported from stay in the list as "Not connected" while they're
+away. Right-click one to forget it. Its photos, and the record of what's been imported, stay.
 
 ## Skipping what's in Lightroom
 
