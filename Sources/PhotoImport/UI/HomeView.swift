@@ -225,7 +225,6 @@ struct HomeView: View {
         guard state.deleteAfter else { return nil }
         if state.phone?.isCamera == true {
             return "Permanent. Only from ticked cards, and only photos with an identical copy on this Mac."
-                + (state.onWiFi ? " Photos copied earlier are read again first, which is slow over Wi-Fi." : "")
         }
         return "Permanent: they skip Recently Deleted. Only photos with an identical copy on this Mac are deleted."
     }

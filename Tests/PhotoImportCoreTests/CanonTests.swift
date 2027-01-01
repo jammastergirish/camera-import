@@ -9,6 +9,7 @@ final class PretendCanon: @unchecked Sendable {
     var password: String?
     var protected = Set<String>(), refuseDeletes = false
     var deletes: [String] = []
+    var reads: [String] { requests.filter { $0.hasSuffix(".CR3") && !deletes.contains($0) } }      // whole files sent
     var busy = 0, short = false, requests: [String] = []
     private let s: Int32
     let base: URL
@@ -108,12 +109,14 @@ final class PretendCanon: @unchecked Sendable {
         #expect(try FileManager.default.contentsOfDirectory(atPath: dir.appendingPathComponent("in").path).filter { !$0.hasPrefix(".") }.count == 6)
     }
 
-    @Test func readsEarlierPhotosAgainBeforeDeleting() throws {
+    @Test func deletesEarlierPhotosWithoutReadingThemAgain() throws {
         let (p, c, dir) = try camera(); defer { try? FileManager.default.removeItem(at: dir) }
         try c.refresh(); _ = try run(c, dir)
         #expect(p.deletes.isEmpty, "only copied")
-        // One is a different photo with the same name, size and date. The Mac's copy of another has gone, and another has changed.
+        // The dates of one don't match, so it's read again, and turns out to be a different photo.
+        // The Mac's copy of another has gone, and another has changed.
         let k = "cfex/100EOSR3/053A0001.CR3"; p.files[k]![500] ^= 1
+        try FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: dir.appendingPathComponent("in/053A0001.CR3").path)
         try FileManager.default.removeItem(at: dir.appendingPathComponent("in/053A0004.CR3"))
         var d = try Data(contentsOf: dir.appendingPathComponent("in/053A0005.CR3")); d[9] ^= 1; try d.write(to: dir.appendingPathComponent("in/053A0005.CR3"))
         p.requests = []
@@ -122,7 +125,8 @@ final class PretendCanon: @unchecked Sendable {
         #expect(!p.requests.contains { $0.hasSuffix("053A0002.CR3") }, "a protected photo isn't read again")
         #expect(p.files["cfex/100EOSR3/053A0002.CR3"] != nil, "part of it is protected, so all of it stays")
         #expect(first.deleteNote?.contains("1 is protected") == true, "\(first.deleteNote ?? "")")
-        #expect(p.requests.contains { $0.hasSuffix("053A0003.CR3") }, "read again")
+        #expect(!p.reads.contains { $0.hasSuffix("053A0003.CR3") }); #expect(p.files["cfex/100EOSR3/053A0003.CR3"] == nil, "deleted without reading it again")
+        #expect(p.requests.contains { $0.hasSuffix("053A0001.CR3") }, "read again")
         p.protected = []
         let r = try run(c, dir, delete: true)
         #expect(first.deleted == 1); #expect(r.deleted == 1); #expect(p.files[k] != nil); #expect(p.files["cfex/100EOSR3/053A0004.CR3"] != nil); #expect(p.files["cfex/100EOSR3/053A0005.CR3"] != nil)

@@ -486,11 +486,15 @@ public final class Importer: @unchecked Sendable {
     private var justRead: [String: PhoneFile] = [:]     // whole, and checked, in this import
 
     /// Cameras reuse names, and a card can be written to by anything, so the file
-    /// on the card is read again. A phone's date and size are enough. So are a
-    /// camera's on slow Wi-Fi, for a file that was read in this same import.
-    private func isStill(_ f: PhoneFile, _ sha: String) throws -> Bool {
+    /// on the card is read again. A phone's date and size are enough. Over
+    /// slow Wi-Fi so are a camera's, if `copy` still has the same date, to the second.
+    private func isStill(_ f: PhoneFile, _ sha: String, _ copy: URL) throws -> Bool {
         guard phone.kind == "camera" else { return true }
-        if phone.finishesFiles && justRead[f.path] == f { return true }
+        if phone.finishesFiles {
+            if justRead[f.path] == f { return true }
+            let date = try? FileManager.default.attributesOfItem(atPath: copy.path)[.modificationDate] as? Date
+            if let date, let m = f.modified, abs(date.timeIntervalSince(m)) < 1, Disk.size(copy) == f.size { return true }
+        }
         var hash = SHA256()
         let finish = phone.finishesFiles && f.size < 200_000_000
         try phone.read(f.path) { if !finish { try checkCancelled() }; hash.update(bufferPointer: $0); progress.bytesDone += Int64($0.count); tell() }
@@ -505,7 +509,7 @@ public final class Importer: @unchecked Sendable {
         let entry = record.entry(f, device: phone.id)
         if let entry {
             let url = URL(fileURLWithPath: entry.path)
-            if Disk.size(url) == f.size, try Disk.sha256(url) == entry.sha256 { return try isStill(f, entry.sha256) }
+            if Disk.size(url) == f.size, try Disk.sha256(url) == entry.sha256 { return try isStill(f, entry.sha256, url) }
         }
         let candidates = (inLightroom(f) + [root.appendingPathComponent(Filing.name(f)!)]).filter { Disk.size($0) == f.size }
         guard !candidates.isEmpty else { return false }
@@ -516,7 +520,7 @@ public final class Importer: @unchecked Sendable {
             try? FileManager.default.removeItem(at: s.url)
             sha = s.sha256
         }
-        guard let match = try candidates.first(where: { try Disk.sha256($0) == sha }), try isStill(f, sha) else { return false }
+        guard let match = try candidates.first(where: { try Disk.sha256($0) == sha }), try isStill(f, sha, match) else { return false }
         try record.add(f, device: phone.id, .init(sha256: sha, path: match.path))
         return true
     }

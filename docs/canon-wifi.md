@@ -68,9 +68,7 @@ It's slow. The R3 sent a 34 MB RAW file in about 50 seconds (0.7 MB/s) at best, 
 card reader, which is far faster.
 
 Delete starts unticked for cameras. If you tick it, photos are deleted only when you press
-**Import and delete**, and only if an identical copy is on your Mac. Photos copied in an
-earlier import are read from the camera again first, so for a full card a reader is much
-quicker.
+**Import and delete**, and only if an identical copy is on your Mac.
 
 If the camera stops answering, turn it off and on, then choose **Connect** again.
 

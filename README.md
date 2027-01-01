@@ -71,7 +71,7 @@ The app takes the camera's name from the photos.
 - **Everything in the card's `DCIM` folder is copied:** RAW files, JPEGs, videos and
   voice memos. They go in a folder named after the camera, such as `EOS R3`. Makers who
   keep videos outside `DCIM`, such as Sony, need those copied by hand.
-- **Delete starts unticked.** A photo is deleted only if the file on the card, read again
+- **Delete starts unticked.** With a card in a reader, a photo is deleted only if the file, read again
   right then, has the same SHA-256 as the copy on this Mac. Photos protected in the
   camera stay on the card.
 
@@ -82,8 +82,10 @@ once by hand.
 
 - **Deleting over Wi-Fi happens only when you press the button,** never while copying
   new photos by itself. With Delete ticked, the button says **Import and delete**.
-- Photos copied in that same import have just been checked, so they're not read again.
-  Photos copied earlier are, which took about 40 seconds for each RAW on an EOS R3.
+- Reading a RAW photo from an EOS R3 again takes about 40 seconds over Wi-Fi, so the app
+  doesn't. It checks that the photo's name, size and date on the camera still match the
+  copy, and that the copy on this Mac still has the SHA-256 recorded when it arrived. If
+  the dates don't match, it does read the photo again.
 - Files are deleted one at a time, and only if the camera says that the file isn't
   protected and that its size and date haven't changed.
 
