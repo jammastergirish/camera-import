@@ -1,8 +1,10 @@
 # Camera Import
 
-A Mac app that copies every photo and video from an iPhone, an iPad or a Canon camera
-to one folder, exactly as they're stored, checks each copy, and can then delete them
-from the phone or camera. It doesn't use Photos or iCloud.
+**Just give me the files.**
+
+Apple makes simply getting photos and videos off your phone a pain. This app bypasses
+Apple's extras by simply pulling full files from your iOS (and Canon) devices via cable
+or WiFi. No compression, metadata loss, or Apple "magic".
 
 **It's made for iPhones, iPads and Canon cameras only.**
 
