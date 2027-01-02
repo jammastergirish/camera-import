@@ -29,6 +29,9 @@ reader, and Canon cameras over Wi-Fi too.
 Each step shows its progress, and the round button stops it. Import again to carry on. An
 iPhone deletes everything in one request, so that last step can't be stopped.
 
+The app imports from one device at a time. Others still appear in the list meanwhile, but
+have to wait their turn.
+
 ## What it copies
 
 On a phone, its own Photos database says what's in the library. Recently Deleted
@@ -123,8 +126,12 @@ once by hand.
   whether it's protected and whether its size and date are the same.
 
 - **Files over 1 GB aren't copied over Wi-Fi,** because a long video could take hours and the
-  camera can't resume one that's interrupted. The app lists them, so you can copy them with
-  a card reader.
+  camera can't resume one that's interrupted. When you import by hand, the app lists them,
+  so you can copy them with a card reader. They're never deleted over Wi-Fi unless an
+  identical copy is already on this Mac.
+- **If the camera stops answering,** turn it off and on, then choose **Connect** in its Camera
+  Control API menu. This can happen when a big download is cut off. If you press stop during
+  a file under 200 MB, the app finishes that file first to avoid it.
 
 Copying and deleting over Wi-Fi have been tried with one EOS R3, though deleting only with
 two photos so far. Card readers have only been tried with sample cards.
