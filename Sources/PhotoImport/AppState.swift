@@ -217,8 +217,8 @@ final class AppState: ObservableObject {
 
     private func watchForPhones() async {
         while !Task.isCancelled {
+            await lookForDevices()          // even while importing from something else
             if !isBusy {
-                await lookForDevices()
                 for p in phones where copiesByItself(p) && catalogsLoaded && !isBusy && Date() >= watches[p.id, default: Watch()].next {
                     await checkForNew(p)
                 }
@@ -259,13 +259,14 @@ final class AppState: ObservableObject {
         let now = await Task.detached(priority: .utility) {
             Cameras.merge(demo ?? AFCPhone.available() + Cameras.available(), CanonWiFi.shared.available())
         }.value
-        if now != phones && !isBusy { phones = now; noteMainPhone() }
+        if now != phones { phones = now; noteMainPhone() }
     }
 
     private func searchForCameras() async {
         CanonWiFi.shared.addresses = AppState.store.stringArray(forKey: "cameraAddresses") ?? []
         while !Task.isCancelled {
-            if !isBusy {
+            // A camera does one thing at a time, so don't interrupt one that's sending photos.
+            if !(isBusy && active?.canon != nil) {
                 await Task.detached(priority: .utility) { CanonWiFi.shared.search() }.value
                 AppState.store.set(CanonWiFi.shared.addresses, forKey: "cameraAddresses")
             }

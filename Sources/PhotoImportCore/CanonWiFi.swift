@@ -234,6 +234,9 @@ public final class CanonSource: PhoneSource {
     public let name: String
     public var kind: String { "camera" }
     public var finishesFiles: Bool { true }
+    /// A download can't be picked up partway through, and 1 GB takes from 25 minutes to
+    /// several hours, so a long video might never finish.
+    public var sizeLimit: Int64? = 1_000_000_000
     private let camera: CanonCamera
     private let card: CardInfo
     private var seen = Set<String>()

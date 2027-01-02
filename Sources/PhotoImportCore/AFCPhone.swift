@@ -114,6 +114,8 @@ public final class AFCPhone: PhoneSource {
         guard let md = MobileDevice.shared else { return }
         _ = md.afcClose(afc)
         _ = md.serviceInvalidate(service)
+        // Ours to release, and its socket stays open until it is.
+        Unmanaged<AnyObject>.fromOpaque(service).release()
     }
 
     private static func check(_ code: Int32) throws {

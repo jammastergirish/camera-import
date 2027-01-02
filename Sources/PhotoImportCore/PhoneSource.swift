@@ -68,6 +68,8 @@ public protocol PhoneSource: AnyObject {
     func isProtected(_ path: String) throws -> Bool
     /// True if stopping partway through a file would upset it.
     var finishesFiles: Bool { get }
+    /// Bigger files than this aren't copied, as they'd take hours.
+    var sizeLimit: Int64? { get }
 }
 
 public extension PhoneSource {
@@ -75,6 +77,7 @@ public extension PhoneSource {
     func library() throws -> [String]? { nil }
     func version() throws -> String? { nil }
     var finishesFiles: Bool { false }
+    var sizeLimit: Int64? { nil }
     func isProtected(_ path: String) throws -> Bool { false }
 }
 

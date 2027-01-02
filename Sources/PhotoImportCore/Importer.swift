@@ -136,7 +136,9 @@ public final class Importer: @unchecked Sendable {
                 case .folder: result.inFolder += 1
                 case .lightroom: result.inLightroom += 1
                 case .moved: result.moved += 1
-                case nil: return true
+                case nil:
+                    guard isTooBig(f) else { return true }
+                    problem(f.path, PhoneError.failed("At \(f.size.formatted(.byteCount(style: .file))), it's too big to copy over Wi-Fi. Put the card in a reader to copy it."))
                 }
                 return false
             }
@@ -161,6 +163,8 @@ public final class Importer: @unchecked Sendable {
         return result
     }
 
+    private func isTooBig(_ f: PhoneFile) -> Bool { phone.sizeLimit.map { f.size > $0 } ?? false }
+
     /// How many files `run` would copy. Changes nothing on disk.
     public func countNew() throws -> Int {
         let fm = FileManager.default
@@ -168,7 +172,7 @@ public final class Importer: @unchecked Sendable {
         try fm.createDirectory(at: staging, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: staging) }
         let record = try Record(folder: dataRoot, readOnly: true)
-        let new = { (files: [PhoneFile]) in files.filter { self.whereabouts($0, record) == nil } }
+        let new = { (files: [PhoneFile]) in files.filter { self.whereabouts($0, record) == nil && !self.isTooBig($0) } }
         let missing = new(try findFiles(library()).flatMap(\.files))
         guard !missing.isEmpty else { return 0 }
         try searchLightroom(missing)
@@ -495,6 +499,7 @@ public final class Importer: @unchecked Sendable {
             let date = try? FileManager.default.attributesOfItem(atPath: copy.path)[.modificationDate] as? Date
             if let date, let m = f.modified, abs(date.timeIntervalSince(m)) < 1, Disk.size(copy) == f.size { return true }
         }
+        if isTooBig(f) { return false }
         var hash = SHA256()
         let finish = phone.finishesFiles && f.size < 200_000_000
         try phone.read(f.path) { if !finish { try checkCancelled() }; hash.update(bufferPointer: $0); progress.bytesDone += Int64($0.count); tell() }
@@ -516,6 +521,7 @@ public final class Importer: @unchecked Sendable {
         // So far only name and size match, so compare the bytes themselves.
         let sha: String
         if let entry { sha = entry.sha256 } else {
+            if isTooBig(f) { return false }
             let s = try stage(f.path)
             try? FileManager.default.removeItem(at: s.url)
             sha = s.sha256

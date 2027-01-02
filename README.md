@@ -122,6 +122,10 @@ once by hand.
 - **Files are deleted one at a time.** Just before each one, the app asks the camera again
   whether it's protected and whether its size and date are the same.
 
+- **Files over 1 GB aren't copied over Wi-Fi,** because a long video could take hours and the
+  camera can't resume one that's interrupted. The app lists them, so you can copy them with
+  a card reader.
+
 Copying and deleting over Wi-Fi have been tried with one EOS R3, though deleting only with
 two photos so far. Card readers have only been tried with sample cards.
 

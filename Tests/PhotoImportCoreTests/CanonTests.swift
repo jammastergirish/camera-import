@@ -156,6 +156,28 @@ final class PretendCanon: @unchecked Sendable {
         func delete(_ files: [PhoneFile], done: @escaping (Int) throws -> Void) throws { try real.delete(files) { if $0 == n { stop() }; try done($0) } }
     }
 
+    @Test func leavesFilesTooBigForWiFi() throws {
+        let (p, c, dir) = try camera(); defer { try? FileManager.default.removeItem(at: dir) }
+        let big = "cfex/100EOSR3/053A0099.MP4"; p.files[big] = Data(repeating: 7, count: 300_000)
+        try c.refresh()
+        let i = c.info, card = try #require(i.cards.first)
+        let importer = { (deleter: PhotoDeleter?) -> Importer in
+            let s = CanonSource(card, camera: c, info: i); s.sizeLimit = 200_000
+            return Importer(phone: s, folder: dir.appendingPathComponent("in"), dataFolder: dir.appendingPathComponent("data"), deleter: deleter) { _ in }
+        }
+        let all = p.files.keys.filter { $0.hasPrefix("cfex") }.count
+        #expect(try importer(nil).countNew() == all - 1)
+        // Even with a file of the same name and size already here, it isn't fetched to compare.
+        let r = try importer(CanonDeleter(card: card, camera: c)).run()
+        #expect(r.copied == all - 1); #expect(!r.complete)
+        #expect(r.problems.count == 1 && r.problems[0].reason.contains("too big"), "\(r.problems)")
+        #expect(p.files[big] != nil, "not deleted"); #expect(!p.requests.contains { $0.hasSuffix("0099.MP4") }, "never fetched")
+        try Data(repeating: 8, count: 300_000).write(to: dir.appendingPathComponent("in/053A0099.MP4"))
+        _ = try importer(CanonDeleter(card: card, camera: c)).run()
+        #expect(p.files[big] != nil, "not deleted for a matching name and size"); #expect(!p.requests.contains { $0.hasSuffix("0099.MP4") })
+        #expect(try importer(nil).countNew() == 0, "so it doesn't keep trying")
+    }
+
     @Test func neverDeletesAFolderOrAChangedFile() throws {
         let (p, c, dir) = try camera(); defer { try? FileManager.default.removeItem(at: dir) }
         try c.refresh()

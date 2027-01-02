@@ -15,18 +15,18 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.6.0</string>
+	<string>0.6.1</string>
 	<key>CFBundleVersion</key>
-	<string>8</string>
+	<string>9</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>26.0</string>
-	<key>NSHumanReadableCopyright</key>
-	<string>© 2027 Girish Gupta · www.girishgupta.com</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSHumanReadableCopyright</key>
+	<string>© 2027 Girish Gupta · www.girishgupta.com</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Camera Import uses this to find your camera on Wi-Fi, copy photos from it, and delete them when you tick Delete.</string>
 	<key>NSRemovableVolumesUsageDescription</key>
