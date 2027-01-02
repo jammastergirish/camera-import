@@ -182,6 +182,8 @@ final class AppState: ObservableObject {
     }
     var kind: String { phone?.kind ?? "iPhone" }
     var isBusy: Bool { job != nil }
+    /// True while the device on show is being copied from without anyone pressing the button.
+    var startedByItself: Bool { job?.automatic ?? false }
     var isAnyBusy: Bool { !jobs.isEmpty }
     func isBusy(_ p: PhoneInfo) -> Bool { jobs[p.id] != nil }
     /// How far a device's import has got, for its row in the list.

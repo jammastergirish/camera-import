@@ -128,8 +128,9 @@ slower than a card reader. A photo copied over Wi-Fi isn't copied again from the
 "Keep copying new photos over Wi-Fi" starts for a camera after you've imported from it
 once by hand.
 
-- **Deleting over Wi-Fi happens only when you press the button,** never while copying
-  new photos by itself. With Delete ticked, the button says **Import and delete**.
+- **Deleting happens only when you press the button,** never while copying new photos by
+  itself, even with Delete ticked. Photos it has already copied stay on the card until you
+  press **Import and delete**, which then deletes those too.
 - **Files are deleted one at a time.** Just before each one, the app asks the camera again
   whether it's protected and whether its size and date are the same.
 

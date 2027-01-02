@@ -223,6 +223,9 @@ struct HomeView: View {
     private var deleteHint: String? {
         if !state.canDelete { return "Apple only allows deleting by cable. Plug the \(state.kind) in to delete." }
         guard state.deleteAfter else { return nil }
+        if state.startedByItself {
+            return "Not this time. This import started by itself, and those only copy. To delete, press Import and delete when it's finished."
+        }
         if state.phone?.isCamera == true {
             return "Permanent. Only from ticked cards, and only photos with an identical copy on this Mac."
         }
