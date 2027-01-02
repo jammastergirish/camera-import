@@ -162,7 +162,7 @@ final class PretendCanon: @unchecked Sendable {
         try c.refresh()
         let i = c.info, card = try #require(i.cards.first)
         let importer = { (deleter: PhotoDeleter?) -> Importer in
-            let s = CanonSource(card, camera: c, info: i); s.sizeLimit = 200_000
+            let s = CanonSource(card, camera: c, info: i); s.alwaysCopied = 200_000; s.patience = 0; s.sample = 1...200_000
             return Importer(phone: s, folder: dir.appendingPathComponent("in"), dataFolder: dir.appendingPathComponent("data"), deleter: deleter) { _ in }
         }
         let all = p.files.keys.filter { $0.hasPrefix("cfex") }.count
@@ -170,12 +170,29 @@ final class PretendCanon: @unchecked Sendable {
         // Even with a file of the same name and size already here, it isn't fetched to compare.
         let r = try importer(CanonDeleter(card: card, camera: c)).run()
         #expect(r.copied == all - 1); #expect(!r.complete)
-        #expect(r.problems.count == 1 && r.problems[0].reason.contains("too big"), "\(r.problems)")
+        #expect(r.problems.count == 1 && r.problems[0].reason.contains("too long"), "\(r.problems)")
         #expect(p.files[big] != nil, "not deleted"); #expect(!p.requests.contains { $0.hasSuffix("0099.MP4") }, "never fetched")
         try Data(repeating: 8, count: 300_000).write(to: dir.appendingPathComponent("in/053A0099.MP4"))
         _ = try importer(CanonDeleter(card: card, camera: c)).run()
         #expect(p.files[big] != nil, "not deleted for a matching name and size"); #expect(!p.requests.contains { $0.hasSuffix("0099.MP4") })
         #expect(try importer(nil).countNew() == 0, "so it doesn't keep trying")
+    }
+
+    @Test func copiesBigFilesFromAFastCamera() throws {
+        let (p, c, dir) = try camera(); defer { try? FileManager.default.removeItem(at: dir) }
+        let big = "cfex/100EOSR3/053A0099.MP4"; p.files[big] = Data(repeating: 7, count: 300_000)
+        try c.refresh()
+        let i = c.info, card = try #require(i.cards.first), all = p.files.keys.filter { $0.hasPrefix("cfex") }.count
+        let source = { let s = CanonSource(card, camera: c, info: i); s.alwaysCopied = 200_000; s.sample = 1...200_000; return s }
+        let importer = { (s: CanonSource, d: PhotoDeleter?) in
+            Importer(phone: s, folder: dir.appendingPathComponent("in"), dataFolder: dir.appendingPathComponent("data"), deleter: d) { _ in } }
+        #expect(c.speed == nil)
+        #expect(try importer(source(), nil).countNew() == all, "times a photo first"); #expect(c.speed != nil)
+        #expect(!p.requests.contains { $0.hasSuffix("0099.MP4") }, "without fetching the video")
+        let r = try importer(source(), CanonDeleter(card: card, camera: c)).run()
+        #expect(r.complete && r.copied == all, "\(r.problems)")
+        #expect(try Data(contentsOf: dir.appendingPathComponent("in/053A0099.MP4")) == Data(repeating: 7, count: 300_000))
+        #expect(p.files[big] == nil, "deleted once it's been copied and checked")
     }
 
     @Test func neverDeletesAFolderOrAChangedFile() throws {

@@ -125,10 +125,11 @@ once by hand.
 - **Files are deleted one at a time.** Just before each one, the app asks the camera again
   whether it's protected and whether its size and date are the same.
 
-- **Files over 1 GB aren't copied over Wi-Fi,** because a long video could take hours and the
-  camera can't resume one that's interrupted. When you import by hand, the app lists them,
-  so you can copy them with a card reader. They're never deleted over Wi-Fi unless an
-  identical copy is already on this Mac.
+- **A network cable is much faster.** An EOS R3 plugged into a router sent 11.8 MB/s, about
+  17 times its best over Wi-Fi.
+- **Files over 1 GB are copied only if they should take under an hour,** going by how fast the
+  camera last sent a file. It can't resume one that's interrupted. When you import by hand,
+  the app lists any it left out, so you can use a network cable or a card reader.
 - **If the camera stops answering,** turn it off and on, then choose **Connect** in its Camera
   Control API menu. This can happen when a big download is cut off. If you press stop during
   a file under 200 MB, the app finishes that file first to avoid it.

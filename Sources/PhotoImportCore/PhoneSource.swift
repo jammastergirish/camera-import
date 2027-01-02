@@ -70,6 +70,8 @@ public protocol PhoneSource: AnyObject {
     var finishesFiles: Bool { get }
     /// Bigger files than this aren't copied, as they'd take hours.
     var sizeLimit: Int64? { get }
+    /// Called before leaving a file out for being too big, with what else is there.
+    func checkSpeed(_ files: [PhoneFile])
 }
 
 public extension PhoneSource {
@@ -78,6 +80,7 @@ public extension PhoneSource {
     func version() throws -> String? { nil }
     var finishesFiles: Bool { false }
     var sizeLimit: Int64? { nil }
+    func checkSpeed(_ files: [PhoneFile]) {}
     func isProtected(_ path: String) throws -> Bool { false }
 }
 

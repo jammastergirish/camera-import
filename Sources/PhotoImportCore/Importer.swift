@@ -130,6 +130,7 @@ public final class Importer: @unchecked Sendable {
             result.onPhoneBytes = found.reduce(0) { $0 + $1.size }
 
             try searchLightroom(found)
+            if found.contains(where: { isTooBig($0) && whereabouts($0, record) == nil }) { phone.checkSpeed(found) }
 
             let pending = found.filter { f in
                 switch whereabouts(f, record) {
@@ -138,7 +139,7 @@ public final class Importer: @unchecked Sendable {
                 case .moved: result.moved += 1
                 case nil:
                     guard isTooBig(f) else { return true }
-                    problem(f.path, PhoneError.failed("At \(f.size.formatted(.byteCount(style: .file))), it's too big to copy over Wi-Fi. Put the card in a reader to copy it."))
+                    problem(f.path, PhoneError.failed("At \(f.size.formatted(.byteCount(style: .file))), it would take too long at this speed. Connect the camera to your network with a cable, or put the card in a reader."))
                 }
                 return false
             }
@@ -173,7 +174,9 @@ public final class Importer: @unchecked Sendable {
         defer { try? fm.removeItem(at: staging) }
         let record = try Record(folder: dataRoot, readOnly: true)
         let new = { (files: [PhoneFile]) in files.filter { self.whereabouts($0, record) == nil && !self.isTooBig($0) } }
-        let missing = new(try findFiles(library()).flatMap(\.files))
+        let all = try findFiles(library()).flatMap(\.files)
+        if all.contains(where: { isTooBig($0) && whereabouts($0, record) == nil }) { phone.checkSpeed(all) }
+        let missing = new(all)
         guard !missing.isEmpty else { return 0 }
         try searchLightroom(missing)
         return new(missing).count

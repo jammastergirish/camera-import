@@ -224,7 +224,14 @@ public final class CanonCamera: NSObject, URLSessionDataDelegate, @unchecked Sen
     }
 
     func forgetFiles() { oneAtATime.lock(); infos = [:]; oneAtATime.unlock() }
-    func read(_ path: String, _ piece: @escaping (Data) throws -> Void) throws { try fetch(path, piece) }
+    func read(_ path: String, _ piece: @escaping (Data) throws -> Void) throws {
+        let start = Date()
+        var bytes = 0
+        do { try fetch(path) { bytes += $0.count; try piece($0) } } catch { speed = nil; throw error }
+        speed = Double(bytes) / max(0.001, Date().timeIntervalSince(start))
+    }
+    /// Bytes a second for the last file, or nil if that failed or there hasn't been one.
+    private(set) var speed: Double?
     func answers() -> Bool { (try? json(base.path, timeout: 8)) != nil }
 }
 
@@ -234,9 +241,18 @@ public final class CanonSource: PhoneSource {
     public let name: String
     public var kind: String { "camera" }
     public var finishesFiles: Bool { true }
-    /// A download can't be picked up partway through, and 1 GB takes from 25 minutes to
-    /// several hours, so a long video might never finish.
-    public var sizeLimit: Int64? = 1_000_000_000
+    /// A download can't be picked up partway through, so on slow Wi-Fi a long video might
+    /// never finish. Files over 1 GB are only copied if they should take under an hour.
+    public var sizeLimit: Int64? { max(alwaysCopied, Int64((camera.speed ?? 0) * patience)) }
+    var alwaysCopied: Int64 = 1_000_000_000
+    var patience: Double = 3600
+    var sample: ClosedRange<Int64> = 5_000_000...100_000_000
+
+    /// Times one photo, if nothing's been copied yet to go by.
+    public func checkSpeed(_ files: [PhoneFile]) {
+        guard camera.speed == nil, let f = files.filter({ sample.contains($0.size) }).min(by: { $0.size < $1.size }) else { return }
+        try? read(f.path) { _ in }
+    }
     private let camera: CanonCamera
     private let card: CardInfo
     private var seen = Set<String>()

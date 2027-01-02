@@ -65,7 +65,13 @@ tried didn't reconnect by itself.
 
 It's slow. The R3 sent a 34 MB RAW file in about 50 seconds (0.7 MB/s) at best, and a
 29 MB one in about 6 minutes on a poor signal. Keep the camera near the router, or use a
-card reader, which is far faster. Files over 1 GB, such as long videos, always need a reader.
+card reader, which is far faster. Files over 1 GB, such as long videos, are copied only if they
+should take under an hour.
+
+**A network cable is much faster,** if your camera has a socket for one. The same R3 sent
+11.8 MB/s when plugged into a router, so a 13 GB video should take about 20 minutes. Plug the
+cable in, add another connection in the same menu, and choose **Wired** instead of a Wi-Fi
+network. Set the IP address to **Auto**. The app finds the camera in the same way.
 
 Delete starts unticked for cameras. If you tick it, photos are deleted only when you press
 **Import and delete**, and only if an identical copy is on your Mac.

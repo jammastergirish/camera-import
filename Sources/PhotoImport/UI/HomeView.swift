@@ -96,7 +96,7 @@ struct HomeView: View {
                 Text(p.name).font(.system(size: 13, weight: several && chosen ? .semibold : .regular))
                     .foregroundStyle(chosen ? Theme.textPrimary : Theme.textSecondary).lineLimit(1)
                 Spacer(minLength: 8)
-                Text(!p.byCable ? "Wi-Fi" : p.isCamera ? "Card reader" : "Cable").font(.mono(11)).foregroundStyle(Theme.monoFaint)
+                Text(p.canon != nil && !p.byCable ? "Network" : !p.byCable ? "Wi-Fi" : p.isCamera ? "Card reader" : "Cable").font(.mono(11)).foregroundStyle(Theme.monoFaint)
                 if several {
                     Image(systemName: chosen ? "largecircle.fill.circle" : "circle").font(.system(size: 13))
                         .foregroundStyle(chosen ? Theme.ember : Theme.textTertiary)
