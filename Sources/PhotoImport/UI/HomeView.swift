@@ -66,7 +66,7 @@ struct HomeView: View {
             ForEach(Array(state.phones.enumerated()), id: \.element.id) { i, p in
                 if i > 0 { Divider().overlay(Theme.divider) }
                 deviceRow(p)
-                ForEach(p.cards) { cardRow($0, in: p) }
+                ForEach(p.cards) { cardRow($0, in: p) }.disabled(state.isBusy(p))
                 if p.needsPassword { loginRow(p) } else if p.isCamera && p.cards.isEmpty { note("Waiting for it to list its cards…") }
                 if p.isCamera { Spacer().frame(height: 8) }
             }
@@ -79,7 +79,6 @@ struct HomeView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.cardBG, in: RoundedRectangle(cornerRadius: 9))
         .overlay(RoundedRectangle(cornerRadius: 9).stroke(Theme.fieldBorder, lineWidth: 1))
-        .disabled(state.isBusy)
     }
 
     private func icon(_ name: String, dim: Bool) -> some View {
@@ -96,7 +95,8 @@ struct HomeView: View {
                 Text(p.name).font(.system(size: 13, weight: several && chosen ? .semibold : .regular))
                     .foregroundStyle(chosen ? Theme.textPrimary : Theme.textSecondary).lineLimit(1)
                 Spacer(minLength: 8)
-                Text(p.canon != nil && !p.byCable ? "Network" : !p.byCable ? "Wi-Fi" : p.isCamera ? "Card reader" : "Cable").font(.mono(11)).foregroundStyle(Theme.monoFaint)
+                Text(state.summary(p) ?? (p.canon != nil && !p.byCable ? "Network" : !p.byCable ? "Wi-Fi" : p.isCamera ? "Card reader" : "Cable")).font(.mono(11))
+                    .foregroundStyle(state.isBusy(p) ? Theme.emberText : Theme.monoFaint)
                 if several {
                     Image(systemName: chosen ? "largecircle.fill.circle" : "circle").font(.system(size: 13))
                         .foregroundStyle(chosen ? Theme.ember : Theme.textTertiary)
@@ -433,7 +433,7 @@ struct HomeView: View {
                     Text((state.folder.path as NSString).abbreviatingWithTildeInPath).lineLimit(1).truncationMode(.middle)
                 }
             }
-            .disabled(state.isBusy)
+            .disabled(state.isAnyBusy)
             .help("Choose where photos are saved")
             Button("Show") { state.revealFolder() }
             Spacer()

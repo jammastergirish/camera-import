@@ -128,6 +128,23 @@ final class FakeDeleter: PhotoDeleter {
 }
 
 @Suite struct ImporterTests {
+    @Test func importsAtTheSameTimeKeepEachOthersRecords() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("record-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let each = 300
+        let file = { (n: Int) in PhoneFile(path: "DCIM/100APPLE/IMG_\(n).HEIC", size: Int64(n), created: nil, modified: Date(timeIntervalSince1970: 1e9)) }
+        // All opened before any is added to, which is when they'd overwrite each other.
+        let records = try (0..<4).map { _ in try Record(folder: dir) }
+        nonisolated(unsafe) let shared = records
+        DispatchQueue.concurrentPerform(iterations: 4) { d in
+            for n in 0..<each { try! shared[d].add(file(n), device: "phone\(d)", .init(sha256: "sha-\(d)-\(n)", path: "/x/\(d)/IMG_\(n).HEIC")) }
+        }
+        let after = try Record(folder: dir, readOnly: true)
+        for d in 0..<4 { for n in 0..<each { #expect(after.entry(file(n), device: "phone\(d)")?.sha256 == "sha-\(d)-\(n)") } }
+        let lines = try String(contentsOf: dir.appendingPathComponent(Record.fileName), encoding: .utf8).split(separator: "\n")
+        #expect(lines.count == 4 * each + 1); #expect(lines.allSatisfy { $0.split(separator: "\t").count == 7 })
+    }
+
     let heic = "DCIM/100APPLE/IMG_0001.HEIC"
 
     @Test func copiesEveryFileOfAPhotoIntoOneFolder() throws {

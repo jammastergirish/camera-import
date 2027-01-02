@@ -29,8 +29,8 @@ reader, and Canon cameras over Wi-Fi too.
 Each step shows its progress, and the round button stops it. Import again to carry on. An
 iPhone deletes everything in one request, so that last step can't be stopped.
 
-The app imports from one device at a time. Others still appear in the list meanwhile, but
-have to wait their turn.
+The app can import from several devices at once, such as an iPhone and a camera. Click one in
+the list to see its progress or start it.
 
 ## What it copies
 

@@ -15,8 +15,20 @@ final class AppState: ObservableObject {
 
     @Published private(set) var phones: [PhoneInfo] = []
     @Published var selectedID: String?
-    /// The phone being imported from. Stays on show until it's finished.
-    @Published private var active: PhoneInfo?
+    /// An import that's running. Each device can have one, all at the same time.
+    struct Job {
+        let phone: PhoneInfo            // as it was when it started
+        let automatic: Bool
+        var library: String?            // what an automatic one is copying
+        var status = Status.opening
+        var progress = ImportProgress()
+        var bytesPerSecond: Double = 0
+        var startedCopying: Date?
+        var importer: Importer?
+        let keepAwake: NSObjectProtocol
+    }
+    @Published private var jobs: [String: Job] = [:]      // by device ID
+    private var job: Job? { phone.flatMap { jobs[$0.id] } }
     /// How the last import from each phone or camera went, since the app opened.
     struct Outcome {
         var result: ImportResult?
@@ -28,9 +40,10 @@ final class AppState: ObservableObject {
     private var lastID = ""             // the one imported from most recently
     /// For the phone on show. Once everything's unplugged, the last one used.
     var outcome: Outcome { outcomes[phone?.id ?? lastID] ?? Outcome() }
-    @Published private(set) var status: Status = .idle
-    @Published private(set) var progress = ImportProgress()
-    @Published private(set) var bytesPerSecond: Double = 0
+    /// These are for the device on show.
+    var status: Status { job?.status ?? .idle }
+    var progress: ImportProgress { job?.progress ?? ImportProgress() }
+    var bytesPerSecond: Double { job?.bytesPerSecond ?? 0 }
     @Published private(set) var folder: URL
 
     /// Whether to delete, for each phone that's been ticked or unticked.
@@ -80,8 +93,6 @@ final class AppState: ObservableObject {
     @Published private var watches: [String: Watch] = [:]
     @Published private var checkingID: String?
     private var catalogsLoaded = false
-    private var copyingLibrary: String?          // set while an automatic import runs
-    private var isAutomatic = false
     private var noNap: NSObjectProtocol?
 
     struct Thumbnail: Identifiable {
@@ -90,10 +101,7 @@ final class AppState: ObservableObject {
         var id: URL { url }
     }
 
-    private var importer: Importer?
-    private var startedCopying: Date?
     private var whenStopped: (() -> Void)?
-    private var keepAwake: NSObjectProtocol?
     private var demoPhones: [PhoneInfo] = []
     private let demoFolders: [String: URL]       // by phone ID; empty when it's for real
 
@@ -144,7 +152,10 @@ final class AppState: ObservableObject {
         }
     }
 
-    var phone: PhoneInfo? { active ?? phones.first { $0.id == selectedID } ?? phones.first }
+    var phone: PhoneInfo? {
+        let p = phones.first { $0.id == selectedID } ?? phones.first
+        return p.map { jobs[$0.id]?.phone ?? $0 }
+    }
     var onWiFi: Bool { phone.map { !$0.byCable } ?? false }
     /// The setting for the phone on show.
     var deleteAfter: Bool {
@@ -170,7 +181,21 @@ final class AppState: ObservableObject {
         didSet { AppState.store.set(Array(knownCameras), forKey: "knownCameras") }
     }
     var kind: String { phone?.kind ?? "iPhone" }
-    var isBusy: Bool { [.opening, .importing, .stopping].contains(status) }
+    var isBusy: Bool { job != nil }
+    var isAnyBusy: Bool { !jobs.isEmpty }
+    func isBusy(_ p: PhoneInfo) -> Bool { jobs[p.id] != nil }
+    /// How far a device's import has got, for its row in the list.
+    func summary(_ p: PhoneInfo) -> String? {
+        guard let j = jobs[p.id] else { return nil }
+        let share = j.progress.bytesTotal > 0 ? " \(Int(Double(j.progress.bytesDone) / Double(j.progress.bytesTotal) * 100))%" : ""
+        switch j.progress.phase {
+        case _ where j.status == .stopping: return "Stopping"
+        case .listing: return "Looking"
+        case .copying: return "Copying" + share
+        case .checking: return "Checking" + share
+        case .deleting: return "Deleting"
+        }
+    }
 
     private var watch: Watch { phone.flatMap { watches[$0.id] } ?? Watch() }
     var lastChecked: Date? { watch.lastChecked }
@@ -218,8 +243,8 @@ final class AppState: ObservableObject {
     private func watchForPhones() async {
         while !Task.isCancelled {
             await lookForDevices()          // even while importing from something else
-            if !isBusy {
-                for p in phones where copiesByItself(p) && catalogsLoaded && !isBusy && Date() >= watches[p.id, default: Watch()].next {
+            if catalogsLoaded {
+                for p in phones where copiesByItself(p) && !isBusy(p) && Date() >= watches[p.id, default: Watch()].next {
                     await checkForNew(p)
                 }
             }
@@ -259,14 +284,21 @@ final class AppState: ObservableObject {
         let now = await Task.detached(priority: .utility) {
             Cameras.merge(demo ?? AFCPhone.available() + Cameras.available(), CanonWiFi.shared.available())
         }.value
-        if now != phones { phones = now; noteMainPhone() }
+        // One that's being imported from stays on show until that's finished.
+        let all = now + jobs.values.map(\.phone).filter { p in !now.contains { $0.id == p.id } }.sorted { $0.name < $1.name }
+        guard all != phones else { return }
+        // Keep the same one on show when another turns up, so the button can't change
+        // what it's for just before it's pressed.
+        if selectedID == nil { selectedID = phone?.id }
+        phones = all
+        noteMainPhone()
     }
 
     private func searchForCameras() async {
         CanonWiFi.shared.addresses = AppState.store.stringArray(forKey: "cameraAddresses") ?? []
         while !Task.isCancelled {
             // A camera does one thing at a time, so don't interrupt one that's sending photos.
-            if !(isBusy && active?.canon != nil) {
+            if !jobs.values.contains(where: { $0.phone.canon != nil }) {
                 await Task.detached(priority: .utility) { CanonWiFi.shared.search() }.value
                 AppState.store.set(CanonWiFi.shared.addresses, forKey: "cameraAddresses")
             }
@@ -315,7 +347,7 @@ final class AppState: ObservableObject {
     /// any. The phone often doesn't answer while it's asleep, so failing is
     /// normal: it just tries again later.
     private func checkForNew(_ phone: PhoneInfo) async {
-        guard checkingID == nil else { return }
+        guard checkingID == nil, !isBusy(phone) else { return }
         checkingID = phone.id
         defer { checkingID = nil }
         let seen = watches[phone.id]?.seenLibrary, demo = demoFolders[phone.id], dataFolder = dataFolder, skipping = catalogsToSkip
@@ -336,13 +368,12 @@ final class AppState: ObservableObject {
         w.failed = found == nil
         if found != nil { w.lastChecked = Date() }
         // Things may have changed while it was looking.
-        let same = autoCopy && !isBusy && target == folder(for: phone)
+        let same = autoCopy && !isBusy(phone) && target == folder(for: phone)
             && phones.contains { $0.id == phone.id && !$0.byCable }
         if same, found?.new == 0 { w.seenLibrary = found?.library }
         watches[phone.id] = w
         if same, let found, found.new > 0 {
-            copyingLibrary = found.library
-            start(phone, automatic: true)
+            start(phone, automatic: true, library: found.library)
         }
     }
 
@@ -381,31 +412,28 @@ final class AppState: ObservableObject {
     }
 
     /// An automatic import only ever copies.
-    func start(_ phone: PhoneInfo, again: Bool = false, automatic: Bool = false) {
-        guard !isBusy else { return }
+    func start(_ phone: PhoneInfo, again: Bool = false, automatic: Bool = false, library: String? = nil) {
+        guard jobs[phone.id] == nil, whenStopped == nil else { return }
         guard let folder = folder(for: phone) else {
             lastID = phone.id
             outcomes[phone.id] = Outcome(failure: "The \(phone.kind) isn't answering. Unlock it and try again.")
             return
         }
-        active = phone
+        let id = phone.id
         if phone.isCamera && !automatic && !phone.byCable { knownCameras.insert(phone.id) }
         if phone.nameKnown { remembered[phone.id] = phone.kind + "\t" + phone.name }
-        isAutomatic = automatic
-        status = .opening
-        lastID = phone.id
-        outcomes[phone.id] = Outcome()
-        tried = []
-        progress = ImportProgress()
-        startedCopying = nil
-        bytesPerSecond = 0
-        keepAwake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Importing photos")
+        lastID = id
+        outcomes[id] = Outcome()
+        strips[id] = Strip()
+        let keepAwake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Importing photos")
+        jobs[id] = Job(phone: phone, automatic: automatic, library: library, keepAwake: keepAwake)
         let demo = demoFolders[phone.id], dataFolder = dataFolder
         let cards = phone.cards.filter { isOn($0, in: phone) }
+        let canDelete = phone.byCable || phone.isCamera, willDelete = wantsDelete(phone) && canDelete
         let deleting = willDelete && !automatic
         nonisolated(unsafe) let deleter: PhotoDeleter? = deleting && demo == nil && !phone.isCamera ? ImageCaptureDeleter(phone) : nil
         outcomes[phone.id]?.notDeleting = willDelete || automatic ? nil : !canDelete
-            ? "Nothing was deleted, because the \(kind) is on Wi-Fi. To delete, plug it in and import again."
+            ? "Nothing was deleted, because the \(phone.kind) is on Wi-Fi. To delete, plug it in and import again."
             : "Nothing was deleted, because Delete wasn't ticked. To delete, tick it and import again."
         let skipping = catalogsToSkip
 
@@ -419,92 +447,107 @@ final class AppState: ObservableObject {
                 for (source, deleter) in sources where !total.cancelled {
                     let importer = Importer(phone: source, folder: folder, dataFolder: dataFolder, again: again,
                                             deleter: deleter, skipping: skipping) { p in
-                        DispatchQueue.main.async { self?.update(p) }
+                        DispatchQueue.main.async { self?.update(id, p) }
                     }
-                    DispatchQueue.main.sync { self?.began(importer) }
+                    DispatchQueue.main.sync { self?.began(id, importer) }
                     total.add(try importer.run())
                 }
                 return total
             }
-            DispatchQueue.main.async { self?.ended(outcome) }
+            DispatchQueue.main.async { self?.ended(id, outcome) }
         }
         thread.stackSize = 4 << 20
         thread.qualityOfService = .userInitiated
         thread.start()
     }
 
-    func stop(then: (() -> Void)? = nil) {
-        if let then { whenStopped = then }
-        guard isBusy else { return }
-        status = .stopping
-        importer?.cancel()
+    /// Stops importing from the device on show.
+    private func stop() { if let phone { stop(phone.id) } }
+    private func stop(_ id: String) {
+        guard jobs[id] != nil else { return }
+        jobs[id]!.status = .stopping
+        jobs[id]!.importer?.cancel()
+    }
+    /// Stops them all, then calls `then`.
+    func stopAll(then: @escaping () -> Void) {
+        guard isAnyBusy else { return then() }
+        whenStopped = then
+        jobs.keys.forEach(stop)
     }
 
-    private func began(_ i: Importer) {
-        importer = i
-        if status == .stopping { i.cancel() } else { status = .importing }
+    private func began(_ id: String, _ i: Importer) {
+        guard let status = jobs[id]?.status else { return i.cancel() }
+        jobs[id]!.importer = i
+        if status == .stopping { i.cancel() } else { jobs[id]!.status = .importing }
     }
 
-    private func update(_ p: ImportProgress) {
-        if p.phase != progress.phase { startedCopying = nil; bytesPerSecond = 0 }
-        progress = p
-        showThumbnails(p.recentPhotos)
-        guard p.phase == .copying || p.phase == .checking else { return }
-        if let s = startedCopying {
-            let t = Date().timeIntervalSince(s)
-            if t > 1 { bytesPerSecond = Double(p.bytesDone) / t }
-        } else { startedCopying = Date() }
+    private func update(_ id: String, _ p: ImportProgress) {
+        guard var j = jobs[id] else { return }
+        if p.phase != j.progress.phase { j.startedCopying = nil; j.bytesPerSecond = 0 }
+        j.progress = p
+        if p.phase == .copying || p.phase == .checking {
+            if let s = j.startedCopying {
+                let t = Date().timeIntervalSince(s)
+                if t > 1 { j.bytesPerSecond = Double(p.bytesDone) / t }
+            } else { j.startedCopying = Date() }
+        }
+        jobs[id] = j
+        strips[id, default: Strip()].recent = p.recentPhotos
+        showThumbnails(id)
     }
 
-    private func ended(_ outcome: Result<ImportResult, Error>) {
-        let id = active?.id ?? ""
+    private func ended(_ id: String, _ outcome: Result<ImportResult, Error>) {
+        guard let j = jobs.removeValue(forKey: id) else { return }
+        let isAutomatic = j.automatic
         var w = watches[id] ?? Watch()
-        importer = nil
         Cameras.forget()
-        keepAwake.map(ProcessInfo.processInfo.endActivity)
-        keepAwake = nil
+        ProcessInfo.processInfo.endActivity(j.keepAwake)
         switch outcome {
         case .success(let r):
             outcomes[id, default: Outcome()].result = r
             if isAutomatic { w.copied += r.copied }
             // After Stop, wait for another new photo before starting again.
-            if isAutomatic && (r.complete || r.cancelled) { w.seenLibrary = copyingLibrary }
+            if isAutomatic && (r.complete || r.cancelled) { w.seenLibrary = j.library }
         case .failure(let e):
             if isAutomatic { w.failed = true } else { outcomes[id, default: Outcome()].failure = e.localizedDescription }
         }
-        status = .idle
         w.next = Date().addingTimeInterval(Self.checkEvery)
         watches[id] = w
-        active = nil
+        guard jobs.isEmpty else { return }
         whenStopped?()
         whenStopped = nil
     }
 
     // MARK: Thumbnails
 
-    private var making = Set<URL>()
-    private var tried = Set<URL>()          // some files, like voice memos, have no picture
+    /// What's needed to make one device's strip of thumbnails.
+    private struct Strip {
+        var recent: [URL] = []
+        var making = Set<URL>()
+        var tried = Set<URL>()          // some files, like voice memos, have no picture
+    }
+    private var strips: [String: Strip] = [:]
 
     /// Keeps the strip showing the photos just copied, newest first. Made in memory;
     /// nothing is written to the import folder.
-    private func showThumbnails(_ urls: [URL]) {
-        for url in urls where making.count < 4 && tried.insert(url).inserted {
-            making.insert(url)
+    private func showThumbnails(_ id: String) {
+        for url in strips[id]?.recent ?? [] where strips[id]!.making.count < 4 && strips[id]!.tried.insert(url).inserted {
+            strips[id]!.making.insert(url)
             let request = QLThumbnailGenerator.Request(fileAt: url, size: CGSize(width: 56, height: 56), scale: 2, representationTypes: .thumbnail)
             QLThumbnailGenerator.shared.generateBestRepresentation(for: request) { [weak self] rep, _ in
                 let image = rep?.nsImage
                 DispatchQueue.main.async {
                     guard let self else { return }
-                    self.making.remove(url)
-                    let recent = self.progress.recentPhotos
+                    self.strips[id]?.making.remove(url)
+                    let recent = self.strips[id]?.recent ?? []
                     if let image, recent.contains(url) {
                         let place = Dictionary(recent.enumerated().map { ($1, $0) }) { a, _ in a }
-                        let others = self.outcomes[self.lastID]?.thumbnails ?? []
-                        self.outcomes[self.lastID]?.thumbnails = Array(([Thumbnail(url: url, image: image)] + others)
+                        let others = self.outcomes[id]?.thumbnails ?? []
+                        self.outcomes[id]?.thumbnails = Array(([Thumbnail(url: url, image: image)] + others)
                             .sorted { place[$0.url, default: .max] < place[$1.url, default: .max] }
                             .prefix(200))
                     }
-                    self.showThumbnails(recent)     // any that had to wait their turn
+                    self.showThumbnails(id)     // any that had to wait their turn
                 }
             }
         }

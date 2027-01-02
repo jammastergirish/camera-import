@@ -3,7 +3,8 @@ import Foundation
 /// The running record of every file copied: where it came from, its SHA-256
 /// and where it went. One line per file in "Import record.tsv", only ever
 /// added to. It lives outside the import folder, so it survives the photos
-/// being moved into Lightroom.
+/// being moved into Lightroom. Imports from several devices can share it: each only
+/// needs its own device's lines, and adds to wherever the end is at the time.
 final class Record {
     struct Entry {
         var sha256: String
@@ -29,10 +30,14 @@ final class Record {
         } else {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             if !FileManager.default.fileExists(atPath: url.path) {
-                try Data(Self.header.utf8).write(to: url, options: .withoutOverwriting)
+                // Another import may have just made it.
+                do { try Data(Self.header.utf8).write(to: url, options: .withoutOverwriting) }
+                catch CocoaError.fileWriteFileExists {}
             }
             text = String(decoding: try Data(contentsOf: url), as: UTF8.self)
-            handle = try FileHandle(forUpdating: url)
+            let file = open(url.path, O_WRONLY | O_APPEND | O_CLOEXEC)
+            guard file >= 0 else { throw CocoaError(.fileWriteNoPermission, userInfo: [NSFilePathErrorKey: url.path]) }
+            handle = FileHandle(fileDescriptor: file, closeOnDealloc: true)
         }
         for line in text.split(separator: "\n").dropFirst() {
             let f = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
@@ -40,11 +45,8 @@ final class Record {
             remember(key: f[1...4].joined(separator: "\t"), device: f[1], phonePath: f[2], Entry(sha256: f[5], path: Self.current(f[6])))
         }
         guard let handle else { return }
-        try handle.seekToEnd()
         if !text.hasSuffix("\n") { try handle.write(contentsOf: Data("\n".utf8)) }
     }
-
-    deinit { try? handle?.close() }
 
     /// The import folder used to be called "Imported from iOS". Finds photos that
     /// were there when they were recorded, if it's been renamed since.

@@ -35,8 +35,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Quitting mid-import stops after the current piece, so no half-copied file is left behind.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let state, state.isBusy else { return .terminateNow }
-        state.stop { NSApp.reply(toApplicationShouldTerminate: true) }
+        guard let state, state.isAnyBusy else { return .terminateNow }
+        state.stopAll { NSApp.reply(toApplicationShouldTerminate: true) }
         return .terminateLater
     }
 }
