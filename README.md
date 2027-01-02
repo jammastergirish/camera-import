@@ -1,11 +1,19 @@
 # Camera Import
 
-A Mac app that copies every photo and video from an iPhone, an iPad or a camera's card
+A Mac app that copies every photo and video from an iPhone, an iPad or a Canon camera
 to one folder, exactly as they're stored, checks each copy, and can then delete them
-from the phone or card. It doesn't use Photos or iCloud.
+from the phone or camera. It doesn't use Photos or iCloud.
 
-Phones work by cable or Wi-Fi, but deleting needs a cable. Cameras work through a card
-reader, and Canon cameras over Wi-Fi too.
+**It's made for iPhones, iPads and Canon cameras only.**
+
+| Device | How it connects | Deleting |
+|---|---|---|
+| iPhone or iPad | Cable or Wi-Fi | By cable only |
+| Canon camera with [Camera Control API](docs/canon-wifi.md) | Wi-Fi or network cable, after setting up once | Yes |
+| Canon camera's card | Card reader | Yes |
+
+Android phones don't work, and nor do other makes of camera over the network. Their cards
+may work in a reader if the photos are in a `DCIM` folder, but that hasn't been tried.
 
 **[Download for macOS](https://github.com/jammastergirish/camera-import/releases/latest)**
 (macOS 26 or later, Apple Silicon)
